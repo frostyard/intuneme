@@ -41,6 +41,15 @@ func Decode(root string, data []byte) (*Config, error) {
 	if err := ValidateRootfsPath(cfg.RootfsPath, root, home); err != nil {
 		return nil, fmt.Errorf("invalid rootfs_path in config.toml: %w", err)
 	}
+	if cfg.HimmelblauTerminalPasskey && !cfg.Himmelblau {
+		return nil, fmt.Errorf("himmelblau_terminal_passkey requires himmelblau = true")
+	}
+	if cfg.HimmelblauTerminalPasskey && !gitCommitPattern.MatchString(cfg.HimmelblauTerminalPasskeySource) {
+		return nil, fmt.Errorf("himmelblau_terminal_passkey requires a valid himmelblau_terminal_passkey_source commit")
+	}
+	if cfg.HimmelblauTerminalPasskeySource != "" && !cfg.HimmelblauTerminalPasskey {
+		return nil, fmt.Errorf("himmelblau_terminal_passkey_source requires himmelblau_terminal_passkey = true")
+	}
 
 	return cfg, nil
 }
