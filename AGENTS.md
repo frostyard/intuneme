@@ -99,10 +99,10 @@ The terminal-passkey image builds the daemon, session broker, and PAM module fro
 [`internal/version/himmelblau_terminal_passkey_source.txt`](internal/version/himmelblau_terminal_passkey_source.txt), rebased onto official upstream
 and including the cached-PRT client fallback and durable decoupled-Hello PRT
 renewal during online PAM/broker PIN unlock. Intuneme applies no local source
-patches. The pinned session broker also resolves WorkIQ missing-account requests,
-maps its default redirect to the registered broker URI, and completes legacy
-token error diagnostics; when changing that pin, read the compatibility contract
-in `ubuntu-himmelblau-terminal-passkey/README.md`.
+patches. When changing the pin, read the
+[WorkIQ compatibility contract](ubuntu-himmelblau-terminal-passkey/README.md):
+keep upstream UID-scoped account resolution and check whether the remaining
+hint, redirect, and error adapters are still needed.
 The standard
 Himmelblau image continues to use signed upstream packages. The fallback
 retries Edge-client acquisition errors with the default client while
