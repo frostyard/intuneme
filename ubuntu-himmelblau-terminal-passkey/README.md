@@ -15,11 +15,12 @@ The source pin from
 is rebased onto official upstream and includes
 the cached-PRT client fallback and durable decoupled-Hello PRT renewal.
 Intuneme builds that source directly and applies no local patches.
-The session broker also resolves WorkIQ's initial missing-account request
-through the daemon's UID-scoped account list before its normal PIN flow. It
-requires a unique match, honors non-empty username hints, and preserves explicit
-accounts. Other clients still require an account. For WorkIQ only, the broker
-maps its default `https://login.microsoftonline.com/common/oauth2/nativeclient`
+Himmelblau's upstream broker resolves missing account usernames by the caller's
+UID for all clients and rejects explicit usernames that do not match. If WorkIQ
+sends a non-empty username hint without an explicit account, the fork passes that
+hint to upstream for the same check; it cannot select a different account.
+For WorkIQ only, the broker maps its default
+`https://login.microsoftonline.com/common/oauth2/nativeclient`
 redirect to the registered
 `ms-appx-web://microsoft.aad.brokerplugin/ba081686-5d24-4bc6-a0d6-d034ecffed87`
 redirect for PRT exchange, avoiding `AADSTS50011`; custom redirects are preserved.
@@ -120,7 +121,7 @@ to opt out. Init detects the image marker, stores the selected source commit,
 and makes `recreate` require a matching local image.
 
 This is an unmerged, experimental fork with terminal PAM QR support, WorkIQ
-broker account discovery, and the cached-PRT fallback and durable PIN-time PRT
+broker compatibility, and the cached-PRT fallback and durable PIN-time PRT
 renewal. It has not been validated upstream on Ubuntu or with
 physical FIDO devices. The default local build uses the commit in
 `internal/version/himmelblau_terminal_passkey_source.txt`; custom local builds
@@ -128,7 +129,7 @@ resolve the requested Git ref to a commit and embed that commit in the image.
 Review the source before selecting a different branch or updating the pin.
 
 The pinned fork includes Rust regression tests. In a checkout of that commit, run
-`cargo test -p broker` for WorkIQ account selection, redirect mapping, and
+`cargo test -p broker` for WorkIQ hint validation, redirect mapping, and
 native token error compatibility, and
 `cargo test -p himmelblau_unix_common retry_edge_prt_exchange`.
 The durable-renewal regressions are
