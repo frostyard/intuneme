@@ -126,7 +126,8 @@ client fallback and durable decoupled-Hello PRT renewal during online PIN
 unlock. Renewed credentials are PIN-protected on disk; neither the PIN nor the
 unlocked key is retained for background renewal. Intuneme applies no local
 source patches. The fork broker includes
-[WorkIQ account discovery and broker redirect/error compatibility](../../ubuntu-himmelblau-terminal-passkey/README.md);
+[WorkIQ hint, redirect, and error compatibility](../../ubuntu-himmelblau-terminal-passkey/README.md)
+on top of upstream UID-scoped account resolution;
 using the nightly broker with only a fork daemon/PAM would omit that fix.
 Local image builds can
 choose another HTTPS repository and Git ref through
