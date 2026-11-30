@@ -74,3 +74,45 @@ func cosignSignCommands(script string) []string {
 	}
 	return commands
 }
+
+// The ORAS release that oras-project/setup-oras downloads is public, and the
+// action checks it against its own checksums. From v2.0.4 the action sends the
+// job token (github.token) by default, and the job that installs ORAS has
+// packages: write, so every setup-oras step must set token to the empty
+// string. This test is the pull-request gate of that rule (#312), because the
+// step runs only on main and on tags.
+func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
+	data, err := os.ReadFile(".github/workflows/build-container.yml")
+	if err != nil {
+		t.Fatalf("read the image workflow: %v", err)
+	}
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string             `yaml:"name"`
+				Uses string             `yaml:"uses"`
+				With map[string]*string `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &workflow); err != nil {
+		t.Fatalf("parse the image workflow: %v", err)
+	}
+
+	setupOras := 0
+	for jobName, job := range workflow.Jobs {
+		for _, step := range job.Steps {
+			if !strings.HasPrefix(step.Uses, "oras-project/setup-oras@") {
+				continue
+			}
+			setupOras++
+			token, ok := step.With["token"]
+			if !ok || token == nil || *token != "" {
+				t.Errorf("%s > %s: setup-oras must set `token: ''`, or it downloads ORAS with the job token, which has packages: write", jobName, step.Name)
+			}
+		}
+	}
+	if setupOras == 0 {
+		t.Fatal("no step uses oras-project/setup-oras: the SBOM upload needs ORAS; update this test if the install moves")
+	}
+}
