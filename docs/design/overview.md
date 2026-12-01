@@ -617,7 +617,7 @@ The project has a MkDocs documentation site (`site/` directory, `mkdocs.yml`) pu
 
 Both artifact pipelines generate SBOMs (Software Bill of Materials) using [Syft](https://github.com/anchore/syft):
 
-- **Container image** (`build-container.yml`) — Syft scans the exported container filesystem. The SBOM is uploaded as an OCI artifact via `oras attach` (artifact type `application/vnd.spdx+json`) and signed with cosign. Consumers discover it via the OCI referrers API. The `setup-oras` step that installs ORAS sets `token: ''`, so the public ORAS download never receives the job token, which has `packages: write` (#312, `TestSetupOrasDownloadsWithoutToken`).
+- **Container image** (`build-container.yml`) — Syft scans the exported container filesystem. The SBOM is uploaded as an OCI artifact via `oras attach` (artifact type `application/vnd.spdx+json`) and signed with cosign. Consumers discover it via the OCI referrers API. The `setup-oras` step that installs ORAS sets `token: ''`, so the public ORAS download never receives the job token, which has `packages: write`, and it sits in `build_push` before `Upload SBOM`, which runs the `oras` CLI (#312, #314, `TestSetupOrasDownloadsWithoutToken`).
 - **Go binary** (`release.yml`, `snapshot.yml`) — GoReleaser's native `sboms` config invokes Syft per archive. SBOMs are included as release assets (`.sbom.json`) and covered by cosign signing and build provenance attestation.
 
 The container workflow uses `actions/attest` for attestation (matching ublue-os/aurora). Binary workflows use `actions/attest-build-provenance`.

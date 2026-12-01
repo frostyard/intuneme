@@ -88,7 +88,7 @@ apt-publisher is the only writer of Frostyard's Debian repository ([frostyard/co
 ## CI workflows
 
 Every external action in `.github/workflows` is pinned to a full commit SHA with a `# vX.Y.Z` comment (frostyard/core ADR-0021). `workflow_pinning_test.go` enforces this. A call of a frostyard/core reusable workflow (core has no release tags) is SHA-pinned with a comment that names its source instead. Dependabot updates the SHA and the comment together.
-Every `oras-project/setup-oras` step sets `token: ''`: the ORAS release is public and the action checks its checksum, and the default token is the job's `github.token`, which has `packages: write` in `build-container.yml` (#312). `TestSetupOrasDownloadsWithoutToken` in `image_signature_contract_test.go` pins it.
+Every `oras-project/setup-oras` step sets `token: ''`: the ORAS release is public and the action checks its checksum, and the default token is the job's `github.token`, which has `packages: write` in `build-container.yml` (#312). The `build_push` job installs ORAS before its `Upload SBOM` step, which runs the `oras` CLI; an install in another job never reaches it (#314). `TestSetupOrasDownloadsWithoutToken` in `image_signature_contract_test.go` pins both.
 `.github/dependabot.yml` ignores major updates of `redhat-actions/buildah-build`: v3 defaults `squash` to true and would flatten the image to 1 layer, so the build stays on v2.13 (#233).
 The docker update for `/ubuntu-intune` ignores `library/ubuntu` major and minor updates: Intune supports only Ubuntu LTS releases, and Dependabot reads an interim release (24.04 to 24.10) as a minor update. Patch and digest updates continue. `dependabot_config_test.go` pins it.
 
