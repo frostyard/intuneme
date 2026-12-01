@@ -79,9 +79,16 @@ func cosignSignCommands(script string) []string {
 // action checks it against its own checksums. From v2.0.4 the action sends the
 // job token (github.token) by default, and the job that installs ORAS has
 // packages: write, so every setup-oras step must set token to the empty
-// string. This test is the pull-request gate of that rule (#312), because the
-// step runs only on main and on tags.
+// string. The install must also sit in the build_push job before its Upload
+// SBOM step, which runs the oras CLI: a workflow-wide presence check alone
+// would pass with the install in another job, and Upload SBOM runs only on
+// main and on tags, so a pull request would not show it. This test is the
+// pull-request gate of both rules (#312, #314).
 func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
+	const (
+		buildPushJob   = "build_push"
+		uploadSBOMStep = "Upload SBOM"
+	)
 	data, err := os.ReadFile(".github/workflows/build-container.yml")
 	if err != nil {
 		t.Fatalf("read the image workflow: %v", err)
@@ -102,7 +109,7 @@ func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	setupOras := 0
 	for jobName, job := range workflow.Jobs {
 		for _, step := range job.Steps {
-			if !strings.HasPrefix(step.Uses, "oras-project/setup-oras@") {
+			if !isSetupOrasStep(step.Uses) {
 				continue
 			}
 			setupOras++
@@ -115,4 +122,37 @@ func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	if setupOras == 0 {
 		t.Fatal("no step uses oras-project/setup-oras: the SBOM upload needs ORAS; update this test if the install moves")
 	}
+
+	job, ok := workflow.Jobs[buildPushJob]
+	if !ok {
+		t.Fatalf("%s: job not found in .github/workflows/build-container.yml: Upload SBOM runs there and needs the ORAS install; update this test if the job is renamed", buildPushJob)
+	}
+	uploadAt := -1
+	for i, step := range job.Steps {
+		if step.Name == uploadSBOMStep {
+			uploadAt = i
+			break
+		}
+	}
+	if uploadAt < 0 {
+		t.Fatalf("%s: no %q step: this test pins the ORAS install to run before it; update this test if the step is renamed", buildPushJob, uploadSBOMStep)
+	}
+	setupAt := -1
+	for i, step := range job.Steps {
+		if isSetupOrasStep(step.Uses) {
+			setupAt = i
+			break
+		}
+	}
+	if setupAt < 0 {
+		t.Fatalf("%s: no oras-project/setup-oras step: %q runs the oras CLI, so this job must install ORAS; an install in another job does not reach it", buildPushJob, uploadSBOMStep)
+	}
+	if setupAt > uploadAt {
+		t.Fatalf("%s: oras-project/setup-oras (%q) runs after %q: Upload SBOM runs `oras`, and it runs only on main and on tags, so the install must come first", buildPushJob, job.Steps[setupAt].Name, uploadSBOMStep)
+	}
+}
+
+// isSetupOrasStep reports whether 1 step's uses calls oras-project/setup-oras.
+func isSetupOrasStep(uses string) bool {
+	return strings.HasPrefix(uses, "oras-project/setup-oras@")
 }
