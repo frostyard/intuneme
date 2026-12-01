@@ -141,18 +141,26 @@ const displayMarkerPath = "etc/intuneme-host-display"
 // HostDisplay returns the host's DISPLAY value, falling back to ":0".
 // It validates that the corresponding X11 socket exists.
 func HostDisplay() string {
-	display := os.Getenv("DISPLAY")
+	return hostDisplay(os.Getenv("DISPLAY"), "/tmp/.X11-unix")
+}
+
+// hostDisplay resolves display against socketDir and falls back to ":0" when
+// display is empty, or when a local display (":N" or ":N.S") has no XN socket
+// there. A display with a host part ("host:N") is returned as is. It exists so
+// tests can use a t.TempDir: a socket on the test host's own display (such as
+// X99 when the test runner itself runs on :99) cannot mask the fallback.
+func hostDisplay(display, socketDir string) string {
 	if display == "" {
 		return ":0"
 	}
 
-	// Validate the X11 socket exists (display ":N" -> /tmp/.X11-unix/XN)
+	// Validate the X11 socket exists (display ":N" -> <socketDir>/XN)
 	if num, ok := strings.CutPrefix(display, ":"); ok {
 		// Strip screen number if present (e.g., ":1.0" -> "1")
 		if idx := strings.IndexByte(num, '.'); idx >= 0 {
 			num = num[:idx]
 		}
-		socket := filepath.Join("/tmp/.X11-unix", "X"+num)
+		socket := filepath.Join(socketDir, "X"+num)
 		if _, err := os.Stat(socket); err != nil {
 			return ":0"
 		}

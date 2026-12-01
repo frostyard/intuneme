@@ -178,11 +178,36 @@ func TestHostDisplay_UsesEnv(t *testing.T) {
 	}
 }
 
-func TestHostDisplay_FallbackWhenSocketMissing(t *testing.T) {
-	// Set DISPLAY to a value whose socket doesn't exist
-	t.Setenv("DISPLAY", ":99")
-	if got := HostDisplay(); got != ":0" {
-		t.Errorf("HostDisplay() with missing socket = %q, want %q", got, ":0")
+// TestHostDisplay_SocketLookup exercises the socket check and fallback through
+// the package-private seam with a test-owned directory, so a socket on the
+// test host's own display (X99 when the runner runs on :99) cannot make the
+// missing-socket case pass for the wrong reason.
+func TestHostDisplay_SocketLookup(t *testing.T) {
+	tests := []struct {
+		name    string
+		display string
+		socket  string // file to create in the fixture directory; "" for none
+		want    string
+	}{
+		{"empty display falls back", "", "", ":0"},
+		{"missing socket falls back", ":99", "", ":0"},
+		{"present socket is kept", ":99", "X99", ":99"},
+		{"screen suffix uses the bare display socket", ":99.0", "X99", ":99.0"},
+		{"screen suffix with missing socket falls back", ":99.0", "", ":0"},
+		{"non-local display is not socket-checked", "example:99", "", "example:99"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.socket != "" {
+				if err := os.WriteFile(filepath.Join(dir, tt.socket), nil, 0o600); err != nil {
+					t.Fatalf("create fixture socket: %v", err)
+				}
+			}
+			if got := hostDisplay(tt.display, dir); got != tt.want {
+				t.Errorf("hostDisplay(%q, fixture) = %q, want %q", tt.display, got, tt.want)
+			}
+		})
 	}
 }
 
