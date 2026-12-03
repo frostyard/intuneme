@@ -6,6 +6,18 @@
 # (actions/deploy-pages#451). A separate deploy job starts after the build job
 # completes, so the lookup runs seconds later, and its Pages/OIDC grants are
 # confined to the job that deploys.
+#
+# The `needs: build` on the deploy job is what keeps a broken site published:
+# it makes the deploy wait for the build job to complete, and a failed build
+# means the deploy does not run. Without it, or with an `if` override such as
+# `always()`, a failed build would still deploy the previous artifact. Never
+# add an `if` or `continue-on-error` to these jobs or steps; the contract test
+# refuses them.
+#
+# Deploys come from pushes to main (restricted to the paths below) and from
+# manual dispatch. The `github-pages` environment also restricts deployment
+# branches to main, so a manual dispatch from any other branch cannot publish;
+# re-dispatch the workflow from main instead.
 name: Deploy docs
 
 on:
