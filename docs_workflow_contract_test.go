@@ -67,9 +67,10 @@ func runStepIndex(job workflowJob, command string) int {
 //
 // The test also pins the guards that keep that layout honest: only a push to
 // main and unrestricted manual dispatch may run it, the deploy job must still
-// depend on a successful build, the site build must happen before the upload,
-// no step may be allowed to fail or be skipped, and every checkout must drop
-// the persisted credentials.
+// depend on a successful build and keep default success semantics, the site
+// build must happen before a single upload, and every checkout must drop the
+// persisted credentials. The step checks cover the critical steps named below,
+// not every step in the workflow.
 func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 	wf := readWorkflow(t, ".github/workflows/docs.yml")
 
@@ -132,23 +133,28 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 	if build.If != "" {
 		t.Errorf("build job if = %q; build and deploy must run unconditionally", build.If)
 	}
+	if nodeIsTrue(t, build.ContinueOnError) {
+		t.Error("build job has continue-on-error: true; a masked build failure would let the deploy run against a stale artifact")
+	}
 	if build.Environment.Name != "" {
 		t.Errorf("build job sets environment %q; the Pages environment belongs to deploy", build.Environment.Name)
 	}
 
-	// The upload must be in the build job, with the pinned action and the
-	// Pages artifact name and path unchanged.
+	// The upload must be in the build job, exactly once, with the pinned action
+	// and the Pages artifact name and path unchanged.
 	upload := -1
+	uploads := 0
 	for i, step := range build.Steps {
 		if strings.HasPrefix(step.Uses, "actions/upload-pages-artifact@") {
 			upload = i
+			uploads++
 		}
 		if strings.HasPrefix(step.Uses, "actions/deploy-pages@") {
 			t.Error("build job runs actions/deploy-pages; the deploy must be a separate job")
 		}
 	}
-	if upload < 0 {
-		t.Fatal("build job must upload the Pages artifact")
+	if uploads != 1 {
+		t.Fatalf("build job has %d actions/upload-pages-artifact steps, want exactly 1", uploads)
 	}
 	uploadStep := build.Steps[upload]
 	if !shaPinned.MatchString(uploadStep.Uses) {
@@ -196,6 +202,9 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 	if deploy.If != "" {
 		t.Errorf("deploy job if = %q; needs already waits for a successful build, and an if override could run it after a failure", deploy.If)
 	}
+	if nodeIsTrue(t, deploy.ContinueOnError) {
+		t.Error("deploy job has continue-on-error: true; a failed deploy must not appear successful")
+	}
 	if len(deploy.Permissions) != 2 || deploy.Permissions["pages"] != "write" || deploy.Permissions["id-token"] != "write" {
 		t.Errorf("deploy job permissions = %v, want only pages: write and id-token: write", deploy.Permissions)
 	}
@@ -222,8 +231,8 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 		t.Error("deploy step has an if or continue-on-error override; it must always run and must never fail silently")
 	}
 
-	// Every checkout in the workflow must drop the persisted credentials, or a
-	// later step could push with the job's token.
+	// Every checkout in the workflow must drop the persisted credentials, so
+	// later steps in the read-only job cannot reuse the job's token.
 	for name, job := range wf.Jobs {
 		for i, step := range job.Steps {
 			if !strings.HasPrefix(step.Uses, "actions/checkout@") {

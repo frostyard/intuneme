@@ -7,12 +7,16 @@
 # completes, so the lookup runs seconds later, and its Pages/OIDC grants are
 # confined to the job that deploys.
 #
-# The `needs: build` on the deploy job is what keeps a broken site published:
-# it makes the deploy wait for the build job to complete, and a failed build
-# means the deploy does not run. Without it, or with an `if` override such as
-# `always()`, a failed build would still deploy the previous artifact. Never
-# add an `if` or `continue-on-error` to these jobs or steps; the contract test
-# refuses them.
+# The deploy job's `needs: build` makes it wait for a successful build and
+# keeps the default success semantics: an `if` override such as `always()`
+# would let it run, and `continue-on-error` would hide a failure, after a
+# failed build. Never add either to the jobs; the contract test refuses them
+# on both jobs and on the critical steps it checks (site build, upload,
+# deploy step), not on every step.
+#
+# Every checkout sets `persist-credentials: false`, so the job's token is not
+# retained for later steps that can still reach the repository within this
+# read-only job. That is not a push permission: this workflow never pushes.
 #
 # Deploys come from pushes to main (restricted to the paths below) and from
 # manual dispatch. The `github-pages` environment also restricts deployment

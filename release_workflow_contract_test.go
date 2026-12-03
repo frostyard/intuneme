@@ -30,11 +30,12 @@ type workflowEnvironment struct {
 }
 
 type workflowJob struct {
-	If          string              `yaml:"if"`
-	Needs       yaml.Node           `yaml:"needs"`
-	Permissions map[string]string   `yaml:"permissions"`
-	Environment workflowEnvironment `yaml:"environment"`
-	Steps       []workflowStep      `yaml:"steps"`
+	If              string              `yaml:"if"`
+	Needs           yaml.Node           `yaml:"needs"`
+	Permissions     map[string]string   `yaml:"permissions"`
+	Environment     workflowEnvironment `yaml:"environment"`
+	ContinueOnError yaml.Node           `yaml:"continue-on-error"`
+	Steps           []workflowStep      `yaml:"steps"`
 }
 
 // workflowPush holds the known push filters; Extra collects any other filter
