@@ -1,4 +1,11 @@
 # .github/workflows/docs.yml
+#
+# Build and deploy are separate jobs. actions/deploy-pages looks up the
+# `github-pages` artifact once, with no retry, as its first step; running it in
+# the same job as the upload made that lookup race the artifact's visibility
+# (actions/deploy-pages#451). A separate deploy job starts after the build job
+# completes, so the lookup runs seconds later, and its Pages/OIDC grants are
+# confined to the job that deploys.
 name: Deploy docs
 
 on:
@@ -19,15 +26,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,5 +47,16 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deployment
