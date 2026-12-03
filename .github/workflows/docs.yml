@@ -6,6 +6,22 @@
 # (actions/deploy-pages#451). A separate deploy job starts after the build job
 # completes, so the lookup runs seconds later, and its Pages/OIDC grants are
 # confined to the job that deploys.
+#
+# The deploy job's `needs: build` makes it wait for a successful build and
+# keeps the default success semantics: an `if` override such as `always()`
+# would let it run, and `continue-on-error` would hide a failure, after a
+# failed build. Never add either to the jobs; the contract test refuses them
+# on both jobs and on the critical steps it checks (site build, upload,
+# deploy step), not on every step.
+#
+# Every checkout sets `persist-credentials: false`, so the job's token is not
+# retained for later steps that can still reach the repository within this
+# read-only job. That is not a push permission: this workflow never pushes.
+#
+# Deploys come from pushes to main (restricted to the paths below) and from
+# manual dispatch. The `github-pages` environment also restricts deployment
+# branches to main, so a manual dispatch from any other branch cannot publish;
+# re-dispatch the workflow from main instead.
 name: Deploy docs
 
 on:

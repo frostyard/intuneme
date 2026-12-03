@@ -30,22 +30,34 @@ type workflowEnvironment struct {
 }
 
 type workflowJob struct {
-	If          string              `yaml:"if"`
-	Needs       yaml.Node           `yaml:"needs"`
-	Permissions map[string]string   `yaml:"permissions"`
-	Environment workflowEnvironment `yaml:"environment"`
-	Steps       []workflowStep      `yaml:"steps"`
+	If              string              `yaml:"if"`
+	Needs           yaml.Node           `yaml:"needs"`
+	Permissions     map[string]string   `yaml:"permissions"`
+	Environment     workflowEnvironment `yaml:"environment"`
+	ContinueOnError yaml.Node           `yaml:"continue-on-error"`
+	Steps           []workflowStep      `yaml:"steps"`
+}
+
+// workflowPush holds the known push filters; Extra collects any other filter
+// (for example branches-ignore or paths-ignore) so a contract test can refuse
+// it instead of silently ignoring it.
+type workflowPush struct {
+	Tags     []string             `yaml:"tags"`
+	Branches []string             `yaml:"branches"`
+	Paths    []string             `yaml:"paths"`
+	Extra    map[string]yaml.Node `yaml:",inline"`
+}
+
+// workflowOn holds the known triggers; Extra collects any other trigger so a
+// contract test can refuse it instead of silently ignoring it.
+type workflowOn struct {
+	Push             workflowPush         `yaml:"push"`
+	WorkflowDispatch yaml.Node            `yaml:"workflow_dispatch"`
+	Extra            map[string]yaml.Node `yaml:",inline"`
 }
 
 type workflowFile struct {
-	On struct {
-		Push struct {
-			Tags     []string `yaml:"tags"`
-			Branches []string `yaml:"branches"`
-			Paths    []string `yaml:"paths"`
-		} `yaml:"push"`
-		WorkflowDispatch yaml.Node `yaml:"workflow_dispatch"`
-	} `yaml:"on"`
+	On          workflowOn             `yaml:"on"`
 	Permissions map[string]string      `yaml:"permissions"`
 	Jobs        map[string]workflowJob `yaml:"jobs"`
 	Concurrency struct {
