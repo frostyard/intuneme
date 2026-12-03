@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-03",
+  "scope": ".github/workflows/docs.yml",
+  "correction": "The docs workflow contract test pins make gendocs before mkdocs build, not just before the upload: swapping the two still keeps both before the upload, but MkDocs would then render before the generated CLI reference exists and publish an incomplete site.",
+  "evidence": "frostyard/intuneme, cross-review round 1 of branch fix/pages-workflow-guards, head 02359176: swapped make gendocs and mkdocs build steps passed TestDocsWorkflowSeparatesPagesBuildFromDeploy; with the new ordering assertion the same swap fails with 'make gendocs runs at step 5, after mkdocs build at step 4'.",
+  "promoted_to": "docs_workflow_contract_test.go"
+}

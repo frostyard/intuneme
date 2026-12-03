@@ -186,6 +186,15 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 			t.Errorf("%q is guarded by if or continue-on-error; the site build must always run and must never fail silently", command)
 		}
 	}
+	// The generated CLI reference must exist before MkDocs renders the site,
+	// or the uploaded site silently lacks it: make gendocs runs the build and
+	// writes site/reference/cli/, and mkdocs build reads that tree. Both must
+	// still precede the upload (checked above).
+	gendocs := runStepIndex(build, "make gendocs")
+	mkdocs := runStepIndex(build, "mkdocs build")
+	if gendocs > mkdocs {
+		t.Errorf("make gendocs runs at step %d, after mkdocs build at step %d; the generated CLI reference must exist before MkDocs renders the site", gendocs, mkdocs)
+	}
 	for _, prior := range []string{"actions/checkout@", "actions/setup-go@", "actions/setup-python@"} {
 		if i := stepIndex(build, prior); i < 0 || i > upload {
 			t.Errorf("%s must run in the build job before the upload", strings.TrimSuffix(prior, "@"))
