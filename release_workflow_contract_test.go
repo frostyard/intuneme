@@ -16,16 +16,25 @@ import (
 // these tests are their pull-request gate.
 
 type workflowStep struct {
+	ID              string            `yaml:"id"`
 	Uses            string            `yaml:"uses"`
+	Run             string            `yaml:"run"`
 	If              string            `yaml:"if"`
 	With            map[string]string `yaml:"with"`
 	ContinueOnError yaml.Node         `yaml:"continue-on-error"`
 }
 
+type workflowEnvironment struct {
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"`
+}
+
 type workflowJob struct {
-	If          string            `yaml:"if"`
-	Permissions map[string]string `yaml:"permissions"`
-	Steps       []workflowStep    `yaml:"steps"`
+	If          string              `yaml:"if"`
+	Needs       yaml.Node           `yaml:"needs"`
+	Permissions map[string]string   `yaml:"permissions"`
+	Environment workflowEnvironment `yaml:"environment"`
+	Steps       []workflowStep      `yaml:"steps"`
 }
 
 type workflowFile struct {
@@ -33,8 +42,11 @@ type workflowFile struct {
 		Push struct {
 			Tags     []string `yaml:"tags"`
 			Branches []string `yaml:"branches"`
+			Paths    []string `yaml:"paths"`
 		} `yaml:"push"`
+		WorkflowDispatch yaml.Node `yaml:"workflow_dispatch"`
 	} `yaml:"on"`
+	Permissions map[string]string      `yaml:"permissions"`
 	Jobs        map[string]workflowJob `yaml:"jobs"`
 	Concurrency struct {
 		Group            string    `yaml:"group"`
