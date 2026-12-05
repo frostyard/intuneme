@@ -171,17 +171,27 @@ func TestMachineUnit(t *testing.T) {
 }
 
 func TestHostDisplay_UsesEnv(t *testing.T) {
-	// Test: unset DISPLAY falls back to :0
+	// An empty DISPLAY falls back to :0.
 	t.Setenv("DISPLAY", "")
 	if got := HostDisplay(); got != ":0" {
 		t.Errorf("HostDisplay() with empty DISPLAY = %q, want %q", got, ":0")
 	}
+
+	// A non-local DISPLAY is returned as is: it names another host, so the
+	// local socket check must not run and the result cannot depend on which
+	// X11 sockets this host happens to have.
+	t.Setenv("DISPLAY", "example:99")
+	if got := HostDisplay(); got != "example:99" {
+		t.Errorf("HostDisplay() with DISPLAY=example:99 = %q, want %q", got, "example:99")
+	}
 }
 
 // TestHostDisplay_SocketLookup exercises the socket check and fallback through
-// the package-private seam with a test-owned directory, so a socket on the
-// test host's own display (X99 when the runner runs on :99) cannot make the
-// missing-socket case pass for the wrong reason.
+// the package-private seam with a test-owned directory. The earlier assertion
+// called the exported HostDisplay with DISPLAY=:99 and expected the :0
+// fallback, which failed on a host with a live X99 socket: the lookup found the
+// real socket and returned :99. A test-owned directory keeps each case
+// independent of the test host's own X11 sockets.
 func TestHostDisplay_SocketLookup(t *testing.T) {
 	tests := []struct {
 		name    string
