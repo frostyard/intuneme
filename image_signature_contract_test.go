@@ -84,12 +84,20 @@ func cosignSignCommands(script string) []string {
 // would pass with the install in another job, and Upload SBOM runs only on
 // main and on tags, so a pull request would not show it. The qualifying
 // install must additionally run whenever Upload SBOM can run, and must not
-// tolerate its own failure, or the upload reaches a missing oras CLI. This
-// test is the pull-request gate of all these rules (#312, #314, #315).
+// tolerate its own failure, or the upload reaches a missing oras CLI. To keep
+// that guarantee checkable without a GitHub expression evaluator, the test
+// pins Upload SBOM to one exact publication condition and requires the setup
+// to match it or omit its `if`, which is GitHub's implicit success() — the
+// same status semantics the pinned condition carries. This test is the
+// pull-request gate of all these rules (#312, #314, #315).
 func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	const (
 		buildPushJob   = "build_push"
 		uploadSBOMStep = "Upload SBOM"
+		// The publication condition Upload SBOM must keep: non-PR, default
+		// branch or tag. It holds no status function, so GitHub applies its
+		// implicit success(): the upload never runs after an earlier failure.
+		sbomPublicationCondition = `github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/'))`
 	)
 	data, err := os.ReadFile(".github/workflows/build-container.yml")
 	if err != nil {
@@ -144,7 +152,6 @@ func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	// The qualifying setup: exactly one oras-project/setup-oras step before
 	// Upload SBOM. A second install before the upload would make it ambiguous
 	// which one must cover it, so the test refuses to guess.
-	upload := job.Steps[uploadAt]
 	setupAt := -1
 	for i, step := range job.Steps {
 		if !isSetupOrasStep(step.Uses) {
@@ -163,17 +170,29 @@ func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	}
 	setup := job.Steps[setupAt]
 
-	// The setup must run whenever Upload SBOM can run, or the upload reaches
-	// the oras CLI with no install (#315). The test compares the `if` strings
-	// instead of evaluating GitHub expressions: an intentionally conservative
-	// equivalence. A setup with no `if` always runs and so covers every upload
-	// condition; any other difference is rejected, even when the two
-	// conditions are semantically equal but written differently, so a
-	// narrower setup (for example tags-only with default-branch uploads still
-	// enabled) cannot slip through.
-	if setup.If != upload.If && setup.If != "" {
-		t.Errorf("%s > %q: its condition `if: %s` is not the condition of %q (`if: %s`): the ORAS setup must run whenever the upload can run, so repeat the upload's condition exactly or drop the setup's `if` so it always runs",
-			buildPushJob, setup.Name, setup.If, uploadSBOMStep, upload.If)
+	// Upload SBOM must keep the pinned publication condition, so the setup
+	// guarantee below is checked against a fixed, status-implicit upload.
+	// Any other condition moves the upload outside what this test can reason
+	// about without evaluating GitHub expressions; an always() condition
+	// would even let the upload run after a skipped or failed setup.
+	upload := job.Steps[uploadAt]
+	if upload.If != sbomPublicationCondition {
+		t.Errorf("%s > %q: its condition `if: %s` must stay the pinned publication condition `if: %s`, which carries GitHub's implicit success(); update this test together with a deliberate condition change",
+			buildPushJob, uploadSBOMStep, upload.If, sbomPublicationCondition)
+	}
+
+	// The setup must run whenever the pinned upload condition can run, or the
+	// upload reaches the oras CLI with no install (#315). An equal condition
+	// text is an equal coverage; an absent setup `if` is not unconditional, it
+	// is GitHub's implicit success(), which is exactly what the pinned upload
+	// condition carries, so it covers the upload. Any other setup condition
+	// is rejected without evaluation, intentionally conservative, even when
+	// semantically equal but written differently, so a narrower setup (for
+	// example tags-only with default-branch uploads still enabled) cannot
+	// slip through.
+	if setup.If != "" && setup.If != sbomPublicationCondition {
+		t.Errorf("%s > %q: its condition `if: %s` neither equals the condition of %q (`if: %s`) nor is absent (implicit success()): the ORAS setup must run whenever the upload can run, so repeat the upload's condition exactly or drop the setup's `if`",
+			buildPushJob, setup.Name, setup.If, uploadSBOMStep, sbomPublicationCondition)
 	}
 
 	// A failed setup the workflow tolerates has the same effect as a missing

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-05",
+  "scope": ".github/workflows/build-container.yml",
+  "correction": "A workflow step without `if` runs under GitHub's implicit success(), not unconditionally, so a setup guard may not treat a missing setup `if` as covering an arbitrary upload condition: an Upload SBOM guarded with always() would run after a setup that a failed earlier step skipped. The test now pins Upload SBOM to the exact non-PR default-branch-or-tag publication predicate and requires the qualifying ORAS setup condition to equal it or be absent, which carries the same implicit success().",
+  "evidence": "frostyard/intuneme PR #326, independent review round 1 of head 8e75ed974b625926483a20bd72391b57da0d3457: removing the setup `if` while Upload SBOM used `if: always() && (the publication predicate)` passed the paired-condition check, and matching always() guards on both steps also passed; with the pinned-condition assertion both mutations fail and the unmodified workflow passes.",
+  "promoted_to": "image_signature_contract_test.go"
+}
