@@ -82,8 +82,10 @@ func cosignSignCommands(script string) []string {
 // string. The install must also sit in the build_push job before its Upload
 // SBOM step, which runs the oras CLI: a workflow-wide presence check alone
 // would pass with the install in another job, and Upload SBOM runs only on
-// main and on tags, so a pull request would not show it. This test is the
-// pull-request gate of both rules (#312, #314).
+// main and on tags, so a pull request would not show it. The qualifying
+// install must additionally run whenever Upload SBOM can run, and must not
+// tolerate its own failure, or the upload reaches a missing oras CLI. This
+// test is the pull-request gate of all these rules (#312, #314, #315).
 func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	const (
 		buildPushJob   = "build_push"
@@ -96,9 +98,11 @@ func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	var workflow struct {
 		Jobs map[string]struct {
 			Steps []struct {
-				Name string             `yaml:"name"`
-				Uses string             `yaml:"uses"`
-				With map[string]*string `yaml:"with"`
+				Name            string             `yaml:"name"`
+				Uses            string             `yaml:"uses"`
+				If              string             `yaml:"if"`
+				ContinueOnError any                `yaml:"continue-on-error"`
+				With            map[string]*string `yaml:"with"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
@@ -137,18 +141,54 @@ func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	if uploadAt < 0 {
 		t.Fatalf("%s: no %q step: this test pins the ORAS install to run before it; update this test if the step is renamed", buildPushJob, uploadSBOMStep)
 	}
+	// The qualifying setup: exactly one oras-project/setup-oras step before
+	// Upload SBOM. A second install before the upload would make it ambiguous
+	// which one must cover it, so the test refuses to guess.
+	upload := job.Steps[uploadAt]
 	setupAt := -1
 	for i, step := range job.Steps {
-		if isSetupOrasStep(step.Uses) {
-			setupAt = i
-			break
+		if !isSetupOrasStep(step.Uses) {
+			continue
 		}
+		if i > uploadAt {
+			t.Fatalf("%s: oras-project/setup-oras (%q) runs after %q: Upload SBOM runs `oras`, and it runs only on main and on tags, so the install must come first", buildPushJob, step.Name, uploadSBOMStep)
+		}
+		if setupAt >= 0 {
+			t.Fatalf("%s: two oras-project/setup-oras steps (%q and %q) run before %q: exactly one setup must qualify for it; update this test if the workflow intentionally installs ORAS twice", buildPushJob, job.Steps[setupAt].Name, step.Name, uploadSBOMStep)
+		}
+		setupAt = i
 	}
 	if setupAt < 0 {
 		t.Fatalf("%s: no oras-project/setup-oras step: %q runs the oras CLI, so this job must install ORAS; an install in another job does not reach it", buildPushJob, uploadSBOMStep)
 	}
-	if setupAt > uploadAt {
-		t.Fatalf("%s: oras-project/setup-oras (%q) runs after %q: Upload SBOM runs `oras`, and it runs only on main and on tags, so the install must come first", buildPushJob, job.Steps[setupAt].Name, uploadSBOMStep)
+	setup := job.Steps[setupAt]
+
+	// The setup must run whenever Upload SBOM can run, or the upload reaches
+	// the oras CLI with no install (#315). The test compares the `if` strings
+	// instead of evaluating GitHub expressions: an intentionally conservative
+	// equivalence. A setup with no `if` always runs and so covers every upload
+	// condition; any other difference is rejected, even when the two
+	// conditions are semantically equal but written differently, so a
+	// narrower setup (for example tags-only with default-branch uploads still
+	// enabled) cannot slip through.
+	if setup.If != upload.If && setup.If != "" {
+		t.Errorf("%s > %q: its condition `if: %s` is not the condition of %q (`if: %s`): the ORAS setup must run whenever the upload can run, so repeat the upload's condition exactly or drop the setup's `if` so it always runs",
+			buildPushJob, setup.Name, setup.If, uploadSBOMStep, upload.If)
+	}
+
+	// A failed setup the workflow tolerates has the same effect as a missing
+	// one: Upload SBOM would run `oras` with no install. Only an omitted or an
+	// explicit false continue-on-error is safe; an expression or any other
+	// nonliteral is rejected conservatively, because the test does not
+	// evaluate it and it could resolve to true.
+	switch v := setup.ContinueOnError.(type) {
+	case nil:
+	case bool:
+		if v {
+			t.Errorf("%s > %q: `continue-on-error: true` lets %q run after a failed ORAS install, when the oras CLI is missing; omit the key or set it to false", buildPushJob, setup.Name, uploadSBOMStep)
+		}
+	default:
+		t.Errorf("%s > %q: `continue-on-error: %v` is not a literal false: only an omitted or an explicit false is safe on the ORAS setup, an expression could resolve to true and let %q run after a failed install", buildPushJob, setup.Name, v, uploadSBOMStep)
 	}
 }
 
