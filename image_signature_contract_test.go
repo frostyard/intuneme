@@ -79,9 +79,11 @@ func cosignSignCommands(script string) []string {
 // action checks it against its own checksums. From v2.0.4 the action sends the
 // job token (github.token) by default, and the job that installs ORAS has
 // packages: write, so every setup-oras step must set token to the empty
-// string. The install must also sit in the build_push job before its Upload
-// SBOM step, which runs the oras CLI: a workflow-wide presence check alone
-// would pass with the install in another job, and Upload SBOM runs only on
+// string. The build_push job must additionally carry exactly one
+// oras-project/setup-oras step before its Upload SBOM step, which runs
+// the oras CLI, and the test rejects any setup-oras step after that
+// upload in the same job: a workflow-wide presence check alone would
+// pass with the install in another job, and Upload SBOM runs only on
 // main and on tags, so a pull request would not show it. The qualifying
 // install must additionally run whenever Upload SBOM can run, and must not
 // tolerate its own failure, or the upload reaches a missing oras CLI. To keep
