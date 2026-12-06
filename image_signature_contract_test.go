@@ -80,18 +80,21 @@ func cosignSignCommands(script string) []string {
 // job token (github.token) by default, and the job that installs ORAS has
 // packages: write, so every setup-oras step must set token to the empty
 // string. The build_push job must additionally carry exactly one
-// oras-project/setup-oras step before its Upload SBOM step, which runs
-// the oras CLI, and the test rejects any setup-oras step after that
-// upload in the same job: a workflow-wide presence check alone would
-// pass with the install in another job, and Upload SBOM runs only on
-// main and on tags, so a pull request would not show it. The qualifying
-// install must additionally run whenever Upload SBOM can run, and must not
-// tolerate its own failure, or the upload reaches a missing oras CLI. To keep
-// that guarantee checkable without a GitHub expression evaluator, the test
-// pins Upload SBOM to one exact publication condition and requires the setup
-// to match it or omit its `if`, which is GitHub's implicit success() — the
-// same status semantics the pinned condition carries. This test is the
-// pull-request gate of all these rules (#312, #314, #315).
+// oras-project/setup-oras step before its Upload SBOM step: that step runs
+// the `oras` CLI, so the install must come first, and the test rejects any
+// setup-oras step after the upload in the same job. The check looks inside
+// build_push rather than over the whole workflow because a workflow-wide
+// presence check would pass with the install in another job, and an install
+// in another job never supplies ORAS to build_push. The test checks this
+// statically because Upload SBOM runs only on the default branch and on
+// tags, so a normal pull request build never exercises the upload. The
+// qualifying install must additionally run whenever Upload SBOM can run, and
+// must not tolerate its own failure, or the upload reaches a missing oras
+// CLI. To keep that guarantee checkable without a GitHub expression evaluator,
+// the test pins Upload SBOM to one exact publication condition and requires
+// the setup to match it or omit its `if`, which is GitHub's implicit
+// success() — the same status semantics the pinned condition carries. This
+// test is the pull-request gate of all these rules (#312, #314, #315).
 func TestSetupOrasDownloadsWithoutToken(t *testing.T) {
 	const (
 		buildPushJob   = "build_push"
