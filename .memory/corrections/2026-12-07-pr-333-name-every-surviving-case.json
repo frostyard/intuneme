@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "A re-cut plan carries every surviving review case into a named test (Wayland env without a socket, remote DISPLAY with a local socket, missing or malformed helper config, stopped-machine skips, one udev file, the fix indent), and the read-only test runs on a fixture that reaches every check.",
+  "evidence": "frostyard/intuneme PR #333, repository owner review round 1 of head 56e0d391f8bc6a82e88490986847530d3d07ba88",
+  "promoted_to": "AGENTS.md"
+}

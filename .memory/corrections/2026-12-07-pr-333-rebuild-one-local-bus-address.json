@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "A bus address is parsed and only 1 local unix path entry is rebuilt for godbus, which tries each entry of a list in turn; a name owner counts only if it is this root's proxy.",
+  "evidence": "frostyard/intuneme PR #333, repository owner review round 1 of head 56e0d391f8bc6a82e88490986847530d3d07ba88",
+  "promoted_to": "AGENTS.md"
+}
