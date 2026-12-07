@@ -153,6 +153,15 @@ decision rationale rather than user-facing guides.
   output pipe open in a real subprocess. A `systemctl` query names each
   unit exactly, with its suffix, since its verbs take patterns, and keeps
   the load state, so a masked or broken unit is never read as inactive.
+  A state file is read once, from the descriptor that was opened, and those
+  bytes are decoded: never a stat followed by a loader that opens the path
+  again. A PID file proves a process only when that process's command line
+  is the expected one. A read-only command never calls a library function
+  that may start a service or dial the network (godbus's session-bus
+  autolaunch, a `tcp:` bus address). A command that must skip startup side
+  effects is identified by Cobra's resolution of the arguments, never by
+  scanning them, with a release-build test of each flag order and a
+  negative control that shows the side effect when it should happen.
 
 ## Container privilege policy
 
