@@ -45,18 +45,34 @@ changes nothing.
    status (`pass`, `warn`, `fail` or `skip`), a message and, unless it
    passed, a fix that names a command or a page. A check whose precondition
    is missing is `skip` with its reason, such as a stopped container.
+   A check reads real state, never a default: it tells an absent file from
+   one the user may not read and from a present one, does not take
+   `config.Load`'s defaults or a fallback display for a real one, and never
+   reports a failed query as a pass.
 3. **Output and exit.** Text by default. `--output json` (clix) prints the
    checks and a count for each status. The exit status is 1 when any check
    failed, else 0.
 4. **The container probe.** The container checks run as 1 fixed script,
    embedded in the binary, through the existing `nsenter-exec` helper and its
-   sudoers rule, as the configured container user, with `sudo -n`. The probe
-   has no session prologue and does not wait for the bus. It only tests
-   files and sockets and asks systemd for unit states (`systemctl is-active`,
-   `is-failed`). It starts, restarts or activates nothing, and takes no
-   argument from the caller. Its time is bounded. A refused `sudo -n`, a
-   missing helper or a timeout is a failed `container.exec` check, and the
-   other container checks are `skip`.
+   sudoers rule, as the configured container user, with `sudo -n`.
+   - **The right container.** The helper serves the 1 installation baked into
+     its root-owned config. Doctor runs the probe only when that config's
+     machine, rootfs and UID match the root it was asked about; otherwise it
+     reports the mismatch and does not probe.
+   - **No session prologue.** The probe does not wait for the bus. It sets
+     its own runtime directory and session bus address, for its own shell
+     only, since the helper's environment holds neither.
+   - **Queries only.** It tests files and sockets and lists unit states and
+     unit files (`systemctl list-units`, `list-unit-files`). It starts,
+     restarts or activates nothing, and takes no argument from the caller.
+     A failed query is reported as failed, apart from an inactive or a
+     missing unit.
+   - **Bounded.** The call returns within its bound even when a process that
+     the user cannot signal still holds its output: the runner closes its
+     side of the pipes after a short delay.
+   - A refused `sudo -n`, a missing helper, a mismatched helper or a timeout
+     is a failed `container.exec` check, and the other container checks are
+     `skip`.
 5. **No new privilege.** The probe adds no helper, sudoers rule, polkit
    rule or helper subcommand.
 
@@ -65,8 +81,12 @@ changes nothing.
 - One command replaces most of the troubleshooting page's manual steps, and
   its JSON output can go into a bug report.
 - Doctor sees the container only through the same helper that `open` uses.
-  When that helper is missing or not authorized, doctor reports it and
-  proposes `intuneme start`, which reinstalls it. It cannot see further.
+  When that helper is missing, not authorized, or baked for another root,
+  doctor reports it and proposes `intuneme start`, which reinstalls it for
+  the selected root. It cannot see further.
+- On a host where a normal user may not read `/etc/sudoers.d` or the polkit
+  rules directory, doctor says it could not read the rule, rather than that
+  the rule is missing. The probe then shows whether the rule works.
 - The probe is a second script that the helper runs, beside the launch
   prologue. A change to the session setup's markers or unit names has to
   update the probe too.

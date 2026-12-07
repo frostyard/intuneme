@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "exec.CommandContext alone does not bound a call whose descendants (run as root through sudo) keep the output pipe open; the runner sets Cancel and WaitDelay, and a real-subprocess test with an inherited pipe proves the bound.",
+  "evidence": "frostyard/intuneme PR #332, repository owner review round 1 of head 8940d4f9ad038a2a8933daa712bc8bffc574b987",
+  "promoted_to": "AGENTS.md"
+}
