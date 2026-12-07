@@ -177,6 +177,24 @@ Reports container state without modifying anything.
 
 Supports `--json` for machine-readable output via `clix.OutputJSON()`.
 
+## `intuneme doctor`
+
+Reports host readiness without changing anything ([ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md),
+[spec](../specs/doctor.md)). It honors the global `--root` and has one flag,
+`--output text|json`; the global `--json` also selects JSON. Each check has an
+ID, a status (`pass`, `warn`, `fail` or `skip`), a message and, unless it
+passed, a fix.
+
+Phase 1 runs the 11 host checks listed in the spec. `host.config` stats
+`<root>/config.toml` before `config.Load`, so a missing file is a warning, not
+the loader's defaults; until it passes, every later check is `skip`. The
+display check accepts only a real display socket, and the container and proxy
+checks use `machinectl show` and the `intuneme status` helpers.
+
+Doctor runs with or without a config, runs no `sudo`, no write, no service
+activation, no network and no problem record. Exit 1 means a check failed;
+warnings and skips alone exit 0. Container checks come with phase 2.
+
 ## `intuneme shell`
 
 Opens an interactive bash login shell inside the container.

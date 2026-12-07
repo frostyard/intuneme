@@ -57,6 +57,8 @@ and [`.memory/README.md`](../.memory/README.md) describes the corrections inbox,
 - [Container Image](specs/container-image.md) — exact contents of the
   `ghcr.io/frostyard/ubuntu-intune` image: build stages, package set, static
   config, tag scheme
+- [Doctor](specs/doctor.md) — the read-only report contract: stable check
+  IDs, statuses, JSON keys, text form and exit status
 
 ### Plans
 

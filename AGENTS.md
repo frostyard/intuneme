@@ -21,6 +21,18 @@ The optional `product_name` key is validated only at use in `start`, before sudo
 
 `config.Load` validates `rootfs_path` with `config.ValidateRootfsPath`: it must be absolute and clean, must not be `/` or a top-level directory, and must not be or contain the home directory or the data root, also after the parent path's symlinks are resolved. Every `sudo rm -rf` of a rootfs goes through `cmd.removeRootfs`, which checks again, never a direct `r.Run("sudo", "rm", "-rf", ...)`.
 
+## Doctor
+
+`intuneme doctor` reports host readiness and changes nothing: no `sudo`, no
+write, no service activation, no network and no problem record. The
+[docs/specs/doctor.md](docs/specs/doctor.md) covers `systemd-nspawn`, the image
+tool, a real display socket, audio, config, rootfs, helpers, sudoers, polkit,
+machine, proxies and udev.
+`host.config` stats `config.toml` before `config.Load`, because the loader
+fills in defaults; until it passes, later checks are `skip`. The display check
+never accepts `nspawn.HostDisplay`'s `:0` fallback, and an unreadable sudoers
+rule is not missing. File state goes through `internal/doctor`'s stat seam.
+
 ## Executing commands inside the container
 
 `nspawn.Exec()` uses the installed Go helper to enter the container namespaces and execute as the numeric configured user. Background GUI processes are reparented inside the container.

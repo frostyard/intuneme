@@ -1,5 +1,9 @@
 # Troubleshooting
 
+Run `intuneme doctor` first. It prints each host readiness check with a fix,
+in text or with `--output json`, and exits 1 when something failed. It changes
+nothing, so it is safe to run before or after `init`.
+
 Common issues and solutions. Click an item to expand it.
 
 ??? question "`intuneme init` fails with \"disk quota exceeded\" on Fedora"
