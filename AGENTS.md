@@ -163,8 +163,9 @@ decision rationale rather than user-facing guides.
   same command tree and flags that execution uses (clix's included), never
   by scanning them, with a release-build test of each flag order and a
   negative control that shows the side effect when it should happen. A bus
-  address is parsed, and only 1 allowed local entry is rebuilt and passed
-  on: never a prefix check of the raw list. A no-write test pins a sentinel
+  address is parsed, and only 1 allowed local entry is rebuilt, its value
+  escaped with the library's encoder, and passed on: never a prefix check
+  of the raw list and never a path interpolated as is. A no-write test pins a sentinel
   mtime as well as contents, and a `--root` test proves the selected root's
   file was read. A JSON test pins the exact keys for each status.
 
