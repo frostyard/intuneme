@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -325,6 +326,97 @@ func TestSaveOmitsEmptyHostname(t *testing.T) {
 	}
 	if strings.Contains(string(data), "hostname") {
 		t.Errorf("config.toml must not contain a hostname key, got:\n%s", data)
+	}
+}
+
+// TestConfigDecodeMatchesLoad pins that Load is Decode over the file's bytes:
+// the same file gives the same config through both, for the fixtures the other
+// config tests use, and the same failure for an invalid one.
+func TestConfigDecodeMatchesLoad(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "intuneme")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	rootfs, path := filepath.Join(root, "rootfs"), filepath.Join(root, "config.toml")
+	tests := []struct {
+		name              string
+		body              string
+		noFile, wantError bool
+	}{
+		{name: "no file at all", noFile: true},
+		{name: "empty file", body: ""},
+		{name: "settings", body: "machine_name = \"myintune\"\nbroker_proxy = true\nnotify_proxy = true\ninsiders = true\n"},
+		{name: "hostname is not validated here", body: `hostname = "bad host"` + "\n"},
+		{name: "explicit rootfs", body: "rootfs_path = " + `"` + rootfs + `"` + "\n"},
+		{name: "mcp keys", body: `mcp_binary = "/usr/local/bin/workiq"` + "\nmcp_args = [\"mcp\"]\n"},
+		{name: "invalid toml", body: "not toml {{{\n", wantError: true},
+		{name: "empty rootfs", body: `rootfs_path = ""` + "\n", wantError: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_ = os.Remove(path)
+			if !tt.noFile {
+				if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
+					t.Fatalf("WriteFile: %v", err)
+				}
+			}
+			var data []byte
+			if !tt.noFile {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("ReadFile: %v", err)
+				}
+				data = b
+			}
+			want, wantErr := Load(root)
+			got, gotErr := Decode(root, data)
+			if (gotErr != nil) != tt.wantError || (wantErr != nil) != tt.wantError {
+				t.Fatalf("Load error = %v, Decode error = %v, want error = %t", wantErr, gotErr, tt.wantError)
+			}
+			if !tt.wantError && !reflect.DeepEqual(got, want) {
+				t.Errorf("Decode = %+v, Load = %+v", got, want)
+			}
+		})
+	}
+}
+
+// TestLoadFailsOnAnExistingConfigItCannotRead pins the exact condition Load
+// keeps when it is rewritten on top of Decode: a stat that succeeds followed by
+// a failed read returns that error, never the defaults. A directory at
+// config.toml gives that pair, because opening it succeeds and the read fails;
+// a default rootfs exists beside it, so returning the defaults would not be
+// caught by the rootfs check either.
+func TestLoadFailsOnAnExistingConfigItCannotRead(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "intuneme")
+	if err := os.MkdirAll(filepath.Join(root, "rootfs"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	path := filepath.Join(root, "config.toml")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %q must succeed for this fixture: %v", path, err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("stat %q: not a directory", path)
+	}
+	_, readErr := os.ReadFile(path)
+	if readErr == nil {
+		t.Fatalf("read %q succeeded; the fixture needs a stat that succeeds and a read that fails", path)
+	}
+
+	cfg, err := Load(root)
+	if err == nil {
+		t.Fatalf("Load(%q) = %+v, want the read error, never the defaults", root, cfg)
+	}
+	if cfg != nil {
+		t.Errorf("Load(%q) returned a config with its error: %+v", root, cfg)
+	}
+	if got, want := err.Error(), readErr.Error(); got != want {
+		t.Errorf("Load error = %q, want the read error %q", got, want)
 	}
 }
 
