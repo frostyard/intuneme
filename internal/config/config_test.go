@@ -330,8 +330,10 @@ func TestSaveOmitsEmptyHostname(t *testing.T) {
 }
 
 // TestConfigDecodeMatchesLoad pins that Load is Decode over the file's bytes:
-// the same file gives the same config through both, for the fixtures the other
-// config tests use, and the same failure for an invalid one.
+// the same file gives the same config through both, for representative config
+// bodies, and the same failure for an invalid one. It compares two code paths
+// that share Decode, so the defaults and the validation are pinned directly in
+// TestDecodeDefaultsWithoutLoad.
 func TestConfigDecodeMatchesLoad(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "intuneme")
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -386,6 +388,44 @@ func TestConfigDecodeMatchesLoad(t *testing.T) {
 // config.toml gives that pair, because opening it succeeds and the read fails;
 // a default rootfs exists beside it, so returning the defaults would not be
 // caught by the rootfs check either.
+// TestDecodeDefaultsWithoutLoad pins Decode's own defaults and its default
+// rootfs validation, so losing either cannot hide behind the comparison in
+// TestConfigDecodeMatchesLoad: Load calls Decode, so a Decode that dropped a
+// default or skipped the check would still match Load. The expected values are
+// literals and the intent, never a second call into the same code.
+func TestDecodeDefaultsWithoutLoad(t *testing.T) {
+	t.Setenv("USER", "fixture-user")
+	root := filepath.Join(t.TempDir(), "intuneme")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	wantRootfs := filepath.Join(root, "rootfs")
+
+	cfg, err := Decode(root, nil)
+	if err != nil {
+		t.Fatalf("Decode(%q, nil) error: %v", root, err)
+	}
+	if cfg.MachineName != "intuneme" {
+		t.Errorf("MachineName = %q, want %q", cfg.MachineName, "intuneme")
+	}
+	if cfg.HostUID != os.Getuid() {
+		t.Errorf("HostUID = %d, want the real own UID %d", cfg.HostUID, os.Getuid())
+	}
+	if cfg.HostUser != "fixture-user" {
+		t.Errorf("HostUser = %q, want the exact USER value %q", cfg.HostUser, "fixture-user")
+	}
+	if cfg.RootfsPath != wantRootfs {
+		t.Errorf("RootfsPath = %q, want %q", cfg.RootfsPath, wantRootfs)
+	}
+
+	// The default rootfs is validated too: under "/" it is "/rootfs", a
+	// top-level directory, so no data must not mean no check.
+	cfg, err = Decode("/", nil)
+	if err == nil {
+		t.Fatalf("Decode(\"/\", nil) = %+v, want a validation error for the default rootfs", cfg)
+	}
+}
+
 func TestLoadFailsOnAnExistingConfigItCannotRead(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "intuneme")
 	if err := os.MkdirAll(filepath.Join(root, "rootfs"), 0o755); err != nil {
