@@ -23,15 +23,11 @@ The optional `product_name` key is validated only at use in `start`, before sudo
 
 ## Doctor
 
-`intuneme doctor` reports host readiness and changes nothing: no `sudo`, no
-write, no service activation, no network and no problem record. The
-[docs/specs/doctor.md](docs/specs/doctor.md) covers `systemd-nspawn`, the image
-tool, a real display socket, audio, config, rootfs, helpers, sudoers, polkit,
-machine, proxies and udev.
-`host.config` stats `config.toml` before `config.Load`, because the loader
-fills in defaults; until it passes, later checks are `skip`. The display check
-never accepts `nspawn.HostDisplay`'s `:0` fallback, and an unreadable sudoers
-rule is not missing. File state goes through `internal/doctor`'s stat seam.
+`intuneme doctor` is read-only and starts no problem recorder, so it creates no
+crash file even in a release build. Its contract is
+[docs/specs/doctor.md](docs/specs/doctor.md): real state only, no loader or
+display fallback, `host.config` gates later checks, and exit 1 means a failed
+check.
 
 ## Executing commands inside the container
 

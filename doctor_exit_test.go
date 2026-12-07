@@ -10,9 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/frostyard/intuneme/internal/problemrec/problemrectest"
 )
 
-func runDoctorChild(t *testing.T, root, home, runtime, path, wayland string, jsonOutput bool) (int, string, string) {
+func runDoctorChild(t *testing.T, root, home, runtime, path, wayland string, jsonOutput bool, extra ...string) (int, string, string) {
 	t.Helper()
 	c := exec.Command(os.Args[0], "-test.run=^$")
 	c.Env = append(os.Environ(),
@@ -22,6 +25,7 @@ func runDoctorChild(t *testing.T, root, home, runtime, path, wayland string, jso
 	if jsonOutput {
 		c.Env = append(c.Env, envDoctorJSON+"=1")
 	}
+	c.Env = append(c.Env, extra...)
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
 	err := c.Run()
@@ -103,4 +107,28 @@ func TestDoctorExitStatus(t *testing.T) {
 			t.Errorf("JSON report lacks checks or summary: %s", stdout)
 		}
 	})
+}
+
+func TestDoctorStartupWritesNoProblem(t *testing.T) {
+	for _, prefix := range []string{"", "--json", "--root"} {
+		t.Run(prefix, func(t *testing.T) {
+			s := problemrectest.NewSocket(t)
+			root, home, runtime := doctorDirs(t)
+			state := t.TempDir()
+			if prefix == "--root" {
+				prefix = "--root " + root
+			}
+			code, _, stderr := runDoctorChild(t, root, home, runtime, os.Getenv("PATH"), "", false,
+				envVersion+"=0.21.0", envSocket+"="+s.Path, envDoctorPrefix+"="+prefix,
+				"XDG_STATE_HOME="+state, "STATE_DIRECTORY=")
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1; stderr:\n%s", code, stderr)
+			}
+			s.ExpectNone(100 * time.Millisecond)
+			entries, err := os.ReadDir(state)
+			if err != nil || len(entries) != 0 {
+				t.Errorf("doctor wrote state: entries %v, err %v", entries, err)
+			}
+		})
+	}
 }

@@ -1,62 +1,49 @@
 # Spec: `intuneme doctor`
 
-This spec is the contract of `intuneme doctor`, the read-only readiness report
-of the host ([ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md)). It
-governs the text and JSON output, every check's status, and the exit status.
-Phase 1 covers the host checks; container checks come with phase 2.
+The read-only host readiness contract of `intuneme doctor`
+([ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md)); phase 1 only.
 
 ## Interface
 
 | Field | Type | Required | Constraints |
 | --- | --- | --- | --- |
-| `checks` | array of check | yes | Stable order; see the check table |
+| `checks` | array of check | yes | Stable order |
 | `checks[].id` | string | yes | Stable `host.*` or `container.*` identifier |
-| `checks[].status` | string | yes | One of `pass`, `warn`, `fail`, `skip` |
-| `checks[].message` | string | yes | Non-empty description of the observed state |
-| `checks[].fix` | string | no | Present only when non-empty; names a command or a page |
-| `summary` | object | yes | Counts of `pass`, `warn`, `fail` and `skip` |
+| `checks[].status` | string | yes | `pass`, `warn`, `fail` or `skip` |
+| `checks[].message` | string | yes | Non-empty observed state |
+| `checks[].fix` | string | no | Present only when non-empty |
+| `summary` | object | yes | Counts of the four statuses |
 
-`--output text` (the default) prints `<status> <id>: <message>` for each check,
-then an indented `    fix: <fix>` line under each check that did not pass and
-has a fix. `--output json` prints the report through `clix.OutputJSON`; the
-global `--json` flag selects it too. Every host check is always present, even
-when `host.config` skips the later checks.
+Text prints `<status> <id>: <message>` and an indented `fix:` under every
+non-pass check. `--output json` or `--json` prints through `clix.OutputJSON`.
+Exit 1 means a check failed; warnings and skips alone exit 0.
 
 ## Host checks
 
-The checks run in this order. `host.config` gates every later check: until it
-passes, those checks are `skip` with that reason.
-
-| ID | Passes when | Otherwise |
-| --- | --- | --- |
-| `host.nspawn` | `prereq.Check` finds `systemd-nspawn` and `machinectl` | `fail`, naming the package |
-| `host.image-tool` | `puller.Detect` finds podman, skopeo+umoci or docker | `fail` before `init`; `warn` after it, because `recreate` needs one |
-| `host.display` | `WAYLAND_DISPLAY` names a socket, or `DISPLAY` is a local `:N`/`:N.S` with `/tmp/.X11-unix/X<n>` | `fail`; the `:0` fallback is never state |
-| `host.audio` | a PipeWire or PulseAudio socket is in `$XDG_RUNTIME_DIR` | `warn` |
-| `host.config` | `<root>/config.toml` exists, decodes, validates, and its rootfs exists | missing: `warn`, naming a leftover rootfs; stat/read error or invalid file: `fail`; absent rootfs: `warn` |
-| `host.rootfs` | the resolved rootfs is owned by `0:0` with mode `0755` | `warn`; `intuneme start` reconciles it |
-| `host.helpers` | both helpers and the config are root-owned and not group/world-writable, the config loads and matches this root, and the sudoers rule exists | missing or unsafe: `fail`; another root: `warn`; an unreadable rule: `warn`, not a failure |
-| `host.polkit` | `/etc/polkit-1/rules.d/50-intuneme.rules` exists | absent: `fail`; unreadable: `skip` |
-| `host.container` | the selected machine is running | `warn` |
-| `host.proxies` | every enabled proxy is running | none enabled or container stopped: `skip`; otherwise `warn` |
-| `host.udev` | the container runs and both udev rule files exist | container stopped: `skip`; otherwise `warn` |
+In order: `host.nspawn` (both binaries), `host.image-tool` (a puller; fail
+before `init`, warn after), `host.display` (a real Wayland or local X11 socket,
+never `:0`), `host.audio` (a socket in the real `$XDG_RUNTIME_DIR`; unset is a
+warn), `host.config` (stat the file before `config.Load`; absent or absent
+rootfs warn, unreadable or invalid fail), `host.rootfs` (`0:0`, mode `0755`),
+`host.helpers` (regular root-owned helper files, a matching config and the
+sudoers rule; unreadable rule warns), `host.polkit` (regular rule file; absent
+fails, unreadable skips), `host.container` (machine running), `host.proxies`
+(enabled proxies running; none or stopped container skips), and `host.udev`
+(regular rule files while the container runs). `host.config` gates every later
+check: until it passes they are `skip`.
 
 ## Rules
 
-- Doctor writes no file, installs nothing, starts or stops no machine, unit
-  or proxy, runs no session setup or `sudo`, uses no network and records no
-  problem.
-- File state comes through a stat seam. An absent path, one the caller may not
-  read and a present one are three results; a denied read is never a pass.
-- No loader default is state: `config.Load` runs only after `config.toml` is
-  statted, and `nspawn.HostDisplay`'s `:0` fallback is never accepted.
-- Read commands only: `LookPath`, `machinectl show`, and the session-bus name
-  lookup used by the status helpers.
-- The exit status is 1 exactly when a check has status `fail`; warnings and
-  skips alone exit 0.
-- `--root` selects the data root: `<root>/config.toml` and `<root>/rootfs`.
+- No write, install, start/stop, session setup, `sudo`, network or problem
+  record. The command is read-only from process startup, so it does not start
+  the problem recorder, which would create a crash file.
+- State comes through the stat seam; absent, unreadable and present differ, and
+  a denied read or failed query is never a pass.
+- No loader default is state: no `nspawn.HostDisplay` fallback.
+- Read commands only: `LookPath`, `machinectl show`, session-bus name lookup.
+- `--root` selects `<root>/config.toml` and `<root>/rootfs`.
 
 ## References
 
-- Rationale: [ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md)
-- Context: [design/container-lifecycle.md](../design/container-lifecycle.md), [design/overview.md](../design/overview.md)
+- [ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md),
+  [container-lifecycle](../design/container-lifecycle.md)

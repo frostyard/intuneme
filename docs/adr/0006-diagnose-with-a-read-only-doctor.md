@@ -117,8 +117,7 @@ changes nothing.
 ## References
 
 - Plan: [plans/0001-doctor.md](../plans/0001-doctor.md)
-- Spec: [specs/doctor.md](../specs/doctor.md) — the report contract written
-  with step P1-S1's code
+- Spec: [specs/doctor.md](../specs/doctor.md)
 - Shapes: [design/container-lifecycle.md](../design/container-lifecycle.md)
   and [design/overview.md](../design/overview.md#command-execution-inside-the-container)
   (each gains doctor in the plan's steps)

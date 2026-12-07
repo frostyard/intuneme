@@ -35,7 +35,6 @@ const (
 	Skip Status = "skip"
 )
 
-// Check is one readiness check. Fix is omitted from JSON when empty.
 type Check struct {
 	ID      string `json:"id"`
 	Status  Status `json:"status"`
@@ -55,7 +54,6 @@ type Report struct {
 	Summary Summary `json:"summary"`
 }
 
-// ErrChecksFailed tells the command to exit 1 after the report is printed.
 var ErrChecksFailed = errors.New("one or more checks failed")
 
 func (r Report) HasFailure() bool {
@@ -229,8 +227,6 @@ func (e *evaluator) checkDisplay() {
 		"log in to a graphical session and run `intuneme doctor` there")
 }
 
-// localDisplayRe matches a local X11 display such as ":0" or ":0.0". A
-// display with a host part is not local and is refused.
 var localDisplayRe = regexp.MustCompile(`^:([0-9]+)(?:\.[0-9]+)?$`)
 
 func localDisplayNumber(display string) (string, bool) {
@@ -242,7 +238,12 @@ func localDisplayNumber(display string) (string, bool) {
 }
 func (e *evaluator) checkAudio() {
 	const id = "host.audio"
-	runtimeDir := hostRuntimeDir()
+	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")
+	if runtimeDir == "" {
+		e.add(id, Warn, "XDG_RUNTIME_DIR is not set; cannot check for a PipeWire or PulseAudio socket",
+			"log in to a graphical session with XDG_RUNTIME_DIR set")
+		return
+	}
 	candidates := []string{
 		filepath.Join(runtimeDir, "pipewire-0"),
 		filepath.Join(runtimeDir, "pulse", "native"),
@@ -268,8 +269,7 @@ func (e *evaluator) checkAudio() {
 func (e *evaluator) checkConfig() {
 	const id = "host.config"
 	configPath := filepath.Join(e.opts.Root, "config.toml")
-	configInfo, err := statPath(configPath)
-	if err != nil {
+	if _, err := statPath(configPath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			message := fmt.Sprintf("not initialized: %s does not exist", configPath)
 			defaultRootfs, absErr := filepath.Abs(filepath.Join(e.opts.Root, "rootfs"))
@@ -283,10 +283,6 @@ func (e *evaluator) checkConfig() {
 		}
 		e.add(id, Fail, fmt.Sprintf("cannot stat %s: %v", configPath, err),
 			"fix the permissions on the data root, then run `intuneme doctor` again")
-		return
-	}
-	if configInfo.Size() == 0 {
-		e.add(id, Warn, fmt.Sprintf("not initialized: %s is empty", configPath), "intuneme init")
 		return
 	}
 	cfg, err := config.Load(e.opts.Root)
@@ -364,6 +360,9 @@ func helperProblem(path string) string {
 	if err != nil {
 		return fmt.Sprintf("cannot stat %s: %v", path, err)
 	}
+	if !info.Mode().IsRegular() {
+		return fmt.Sprintf("%s is not a regular file", path)
+	}
 	uid, _, ok := owner(info)
 	if !ok {
 		return fmt.Sprintf("cannot read the ownership of %s", path)
@@ -408,7 +407,8 @@ func (e *evaluator) checkHelpers() {
 	e.add(id, Pass, "both helpers and the sudoers rule are installed for this root", "")
 }
 func (e *evaluator) sudoersRuleState() (Status, string) {
-	if _, err := statPath(sudoersRulePath); err != nil {
+	info, err := statPath(sudoersRulePath)
+	if err != nil {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			return Fail, fmt.Sprintf("sudoers rule %s is missing", sudoersRulePath)
@@ -418,19 +418,28 @@ func (e *evaluator) sudoersRuleState() (Status, string) {
 			return Fail, fmt.Sprintf("cannot stat sudoers rule %s: %v", sudoersRulePath, err)
 		}
 	}
+	if !info.Mode().IsRegular() {
+		return Fail, fmt.Sprintf("sudoers rule %s is not a regular file", sudoersRulePath)
+	}
 	return Pass, ""
 }
 func (e *evaluator) checkPolkit() {
 	const id = "host.polkit"
-	if _, err := statPath(polkitRulePath); err != nil {
+	info, err := statPath(polkitRulePath)
+	if err != nil {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			e.add(id, Fail, fmt.Sprintf("polkit rule %s is missing", polkitRulePath), "intuneme start")
 		case errors.Is(err, fs.ErrPermission):
-			e.add(id, Skip, fmt.Sprintf("polkit rule %s could not be read: %v", polkitRulePath, err), "")
+			e.add(id, Skip, fmt.Sprintf("polkit rule %s could not be read: %v", polkitRulePath, err),
+				"run `intuneme doctor` as a user that may read /etc/polkit-1/rules.d")
 		default:
 			e.add(id, Fail, fmt.Sprintf("cannot stat polkit rule %s: %v", polkitRulePath, err), "intuneme start")
 		}
+		return
+	}
+	if !info.Mode().IsRegular() {
+		e.add(id, Fail, fmt.Sprintf("polkit rule %s is not a regular file", polkitRulePath), "intuneme start")
 		return
 	}
 	e.add(id, Pass, fmt.Sprintf("polkit rule %s is installed", polkitRulePath), "")
@@ -448,7 +457,7 @@ func (e *evaluator) checkProxies() {
 	const id = "host.proxies"
 	names := enabledProxies(e.cfg)
 	if len(names) == 0 {
-		e.add(id, Skip, "no proxy is enabled", "")
+		e.add(id, Skip, "no proxy is enabled", "enable one with `intuneme config broker-proxy enable`")
 		return
 	}
 	if !e.containerUp {
@@ -496,8 +505,12 @@ func (e *evaluator) checkUdev() {
 	}
 	var missing []string
 	for _, path := range []string{udevRulesPath(), udevVideoRulesPath()} {
-		if _, err := statPath(path); err != nil {
+		info, err := statPath(path)
+		switch {
+		case err != nil:
 			missing = append(missing, fmt.Sprintf("%s: %v", path, err))
+		case !info.Mode().IsRegular():
+			missing = append(missing, fmt.Sprintf("%s is not a regular file", path))
 		}
 	}
 	if len(missing) == 0 {

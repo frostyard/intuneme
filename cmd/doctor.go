@@ -33,19 +33,11 @@ var doctorCmd = &cobra.Command{
 			Root:   root,
 			Runner: &runner.SystemRunner{},
 			ProxyStatus: func(name string) (bool, string) {
-				switch name {
-				case doctor.ProxyBroker:
-					status := brokerProxyStatus(root)
-					return strings.HasPrefix(status, "running"), status
-				case doctor.ProxyNotify:
-					status := pidProxyStatus(root, "notify-proxy")
-					return strings.HasPrefix(status, "running"), status
-				case doctor.ProxyScreencast:
-					status := pidProxyStatus(root, "screencast-proxy")
-					return strings.HasPrefix(status, "running"), status
-				default:
-					return false, "unknown proxy"
+				status := brokerProxyStatus(root)
+				if name != doctor.ProxyBroker {
+					status = pidProxyStatus(root, name+"-proxy")
 				}
+				return strings.HasPrefix(status, "running"), status
 			},
 		})
 

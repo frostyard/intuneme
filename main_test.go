@@ -20,11 +20,12 @@ import (
 // variable envChild makes TestMain run main() in a child mode instead of the
 // tests.
 const (
-	envChild      = "INTUNEME_TEST_PROBLEM_CHILD"
-	envSocket     = "INTUNEME_TEST_PROBLEM_SOCKET"
-	envVersion    = "INTUNEME_TEST_PROBLEM_VERSION"
-	envDoctorRoot = "INTUNEME_TEST_DOCTOR_ROOT"
-	envDoctorJSON = "INTUNEME_TEST_DOCTOR_JSON"
+	envChild        = "INTUNEME_TEST_PROBLEM_CHILD"
+	envSocket       = "INTUNEME_TEST_PROBLEM_SOCKET"
+	envVersion      = "INTUNEME_TEST_PROBLEM_VERSION"
+	envDoctorRoot   = "INTUNEME_TEST_DOCTOR_ROOT"
+	envDoctorJSON   = "INTUNEME_TEST_DOCTOR_JSON"
+	envDoctorPrefix = "INTUNEME_TEST_DOCTOR_PREFIX"
 
 	forcedPanicValue    = "intuneme test: forced panic"
 	goroutinePanicValue = "intuneme test: goroutine panic"
@@ -52,7 +53,8 @@ func runChild(mode string) {
 		root.AddCommand(&cobra.Command{Use: "test-goroutine-panic", Hidden: true, Run: func(*cobra.Command, []string) { goroutinePanic() }})
 		os.Args = []string{"intuneme", "test-goroutine-panic"}
 	case "doctor":
-		os.Args = []string{"intuneme", "doctor", "--root", os.Getenv(envDoctorRoot)}
+		os.Args = append([]string{"intuneme"}, strings.Fields(os.Getenv(envDoctorPrefix))...)
+		os.Args = append(os.Args, "doctor", "--root", os.Getenv(envDoctorRoot))
 		if os.Getenv(envDoctorJSON) == "1" {
 			os.Args = append(os.Args, "--output", "json")
 		}

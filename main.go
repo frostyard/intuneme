@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 
 	"github.com/frostyard/clix"
 	"github.com/frostyard/intuneme/cmd"
@@ -20,6 +21,25 @@ var builtBy = "local"
 // (problems.WithSocket).
 var problemOpts []problems.Option
 
+// isDoctorCommand reports whether the first command token after the root's
+// persistent flags is doctor. Doctor is read-only, so it must not start the
+// problem recorder: a release recorder creates and consumes crash files even
+// when the command succeeds. Only --root takes a value before the command.
+func isDoctorCommand(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "--":
+			return false
+		case arg == "--root":
+			i++
+		case strings.HasPrefix(arg, "-"):
+		default:
+			return arg == "doctor"
+		}
+	}
+	return false
+}
+
 func main() {
 	// The intuneme binary is also installed as the privileged helper. Dispatch
 	// on argv[0] before Cobra sees the helper's arguments.
@@ -36,9 +56,11 @@ func main() {
 	// build. They start after the helper dispatch above: the root helpers
 	// never record. RecoverPanic must be deferred directly; it panics again,
 	// so a panic still exits 2. A CrashOutput error changes nothing.
-	rec := problemrec.Init(version, problemOpts...)
-	defer rec.RecoverPanic()
-	_ = rec.CrashOutput()
+	if !isDoctorCommand(os.Args[1:]) {
+		rec := problemrec.Init(version, problemOpts...)
+		defer rec.RecoverPanic()
+		_ = rec.CrashOutput()
+	}
 
 	app := clix.App{
 		Version: version,
