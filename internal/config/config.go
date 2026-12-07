@@ -161,6 +161,26 @@ func defaultRootfsPath(root string) (string, error) {
 // does not set. It checks the resulting rootfs_path, so a value that a
 // destructive command would delete as root stops every command here.
 func Load(root string) (*Config, error) {
+	path := filepath.Join(root, "config.toml")
+	var data []byte
+	if _, err := os.Stat(path); err == nil {
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		data = contents
+	}
+	return Decode(root, data)
+}
+
+// Decode fills in Load's defaults, decodes data (the bytes of config.toml, or
+// nil when the file is absent) over them and validates the resulting
+// rootfs_path. It takes the bytes rather than a path so a caller that already
+// holds the file open reports the state it read: Load's own stat ignores errors
+// and falls back to the defaults, which is wrong for a check that reports real
+// state. A key the data omits keeps the default. An explicit rootfs_path = ""
+// is not replaced: ValidateRootfsPath refuses it.
+func Decode(root string, data []byte) (*Config, error) {
 	defaultRootfs, err := defaultRootfsPath(root)
 	if err != nil {
 		return nil, err
@@ -172,11 +192,8 @@ func Load(root string) (*Config, error) {
 		HostUser:    os.Getenv("USER"),
 	}
 
-	path := filepath.Join(root, "config.toml")
-	if _, err := os.Stat(path); err == nil {
-		// A key the file omits keeps the default set above. An explicit
-		// rootfs_path = "" is not replaced: ValidateRootfsPath refuses it.
-		if _, err := toml.DecodeFile(path, cfg); err != nil {
+	if len(data) > 0 {
+		if _, err := toml.Decode(string(data), cfg); err != nil {
 			return nil, err
 		}
 	}

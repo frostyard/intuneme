@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -345,5 +346,73 @@ func TestSaveRoundTripHostname(t *testing.T) {
 	}
 	if loaded.Hostname != "intune-laptop" {
 		t.Errorf("Hostname = %q, want %q", loaded.Hostname, "intune-laptop")
+	}
+}
+
+// TestConfigDecodeMatchesLoad pins that Load is Decode over the file's bytes:
+// the same file gives the same config through both entry points, for the
+// fixtures the other config tests use, and the same failure for an invalid one.
+func TestConfigDecodeMatchesLoad(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "intuneme")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	rootfs := filepath.Join(root, "rootfs")
+	path := filepath.Join(root, "config.toml")
+
+	tests := []struct {
+		name    string
+		body    string
+		noFile  bool
+		wantErr bool
+	}{
+		{name: "no file at all", noFile: true},
+		{name: "empty file", body: ""},
+		{name: "machine name", body: `machine_name = "myintune"` + "\n"},
+		{name: "broker proxy", body: "broker_proxy = true\n"},
+		{name: "notify proxy", body: "notify_proxy = true\n"},
+		{name: "screencast proxy", body: "screencast_proxy = true\n"},
+		{name: "insiders", body: "insiders = true\n"},
+		{name: "host user", body: `host_user = "someone"` + "\n" + "host_uid = 1234\n"},
+		{name: "explicit rootfs", body: "rootfs_path = " + `"` + rootfs + `"` + "\n"},
+		{name: "hostname is not validated here", body: `hostname = "bad host"` + "\n"},
+		{name: "product name is not validated here", body: `product_name = "bad name "` + "\n"},
+		{name: "mcp keys", body: `mcp_binary = "/usr/local/bin/workiq"` + "\n" + `mcp_args = ["mcp"]` + "\n"},
+		{name: "only whitespace", body: "\n\n"},
+		{name: "invalid toml", body: "not toml {{{\n", wantErr: true},
+		{name: "relative rootfs", body: `rootfs_path = "rootfs"` + "\n", wantErr: true},
+		{name: "empty rootfs", body: `rootfs_path = ""` + "\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				t.Fatalf("Remove: %v", err)
+			}
+			if !tt.noFile {
+				if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
+					t.Fatalf("WriteFile: %v", err)
+				}
+			}
+			var data []byte
+			if !tt.noFile {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("ReadFile: %v", err)
+				}
+				data = b
+			}
+
+			want, wantErr := Load(root)
+			got, gotErr := Decode(root, data)
+			if (gotErr != nil) != tt.wantErr || (wantErr != nil) != tt.wantErr {
+				t.Fatalf("Load error = %v, Decode error = %v, want error = %t", wantErr, gotErr, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("Decode = %+v, Load = %+v", got, want)
+			}
+		})
 	}
 }
