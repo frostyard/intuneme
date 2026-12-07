@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "'An existing config it cannot read is an error' would have changed config.Load, which falls back to defaults on a failed stat; a behavior-unchanged clause names the exact kept condition: a stat that succeeds followed by a failed read.",
+  "evidence": "frostyard/intuneme PR #334, repository owner review round 1 of head cca2fde069da3cd555599e1d81445eb7f8994830",
+  "promoted_to": "AGENTS.md"
+}
