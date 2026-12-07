@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "A re-cut named the port source as feat/doctor-host-checks with the SHA of feat/doctor-host-evaluator; a plan names the branch and full SHA together, checked with git ls-remote.",
+  "evidence": "frostyard/intuneme PR #334, repository owner review round 1 of head cca2fde069da3cd555599e1d81445eb7f8994830",
+  "promoted_to": "AGENTS.md"
+}

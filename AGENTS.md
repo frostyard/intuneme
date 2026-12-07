@@ -168,6 +168,10 @@ decision rationale rather than user-facing guides.
   of the raw list and never a path interpolated as is. A no-write test pins a sentinel
   mtime as well as contents, and a `--root` test proves the selected root's
   file was read. A JSON test pins the exact keys for each status.
+  A plan names a port source by its branch and full SHA, checked with
+  `git ls-remote`, and a clause that keeps an API's behavior names the exact
+  condition kept (for example a failed read after a successful stat), not
+  a broader one the API does not have.
 
 ## Container privilege policy
 
