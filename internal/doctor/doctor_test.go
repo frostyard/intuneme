@@ -283,6 +283,7 @@ func TestDoctorHostChecks(t *testing.T) {
 		{name: "nspawn missing", id: "host.nspawn", mutate: func(f *fixture) { f.availableNspawn = false }, want: Fail, wantText: "systemd-container", wantFix: "systemd-container"},
 		{name: "image tool pass", id: "host.image-tool", want: Pass, wantText: "podman"},
 		{name: "image tool missing after init", id: "host.image-tool", mutate: func(f *fixture) { f.availableImage = false }, want: Warn, wantText: "recreate", wantFix: "podman"},
+		{name: "image tool missing before init", id: "host.image-tool", mutate: func(f *fixture) { f.configFile = false; f.availableImage = false }, want: Fail, wantText: "cannot pull", wantFix: "podman"},
 		{name: "display pass", id: "host.display", want: Pass, wantText: "Wayland"},
 		{name: "display headless", id: "host.display", mutate: func(f *fixture) { f.wayland = false }, want: Fail, wantText: "graphical session", wantFix: "graphical session"},
 		{name: "audio pass", id: "host.audio", mutate: func(f *fixture) { f.audio = true }, want: Pass, wantText: "audio socket"},

@@ -179,8 +179,7 @@ Supports `--json` for machine-readable output via `clix.OutputJSON()`.
 
 ## `intuneme doctor`
 
-Reports host readiness without changing anything ([ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md),
-[spec](../specs/doctor.md)). It honors `--root` and prints text or, with
+Reports host readiness without changing anything ([ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md), [spec](../specs/doctor.md)). It honors `--root` and prints text or, with
 `--output json` or `--json`, JSON; exit 1 means a failed check. The 11 host
 checks and their gating are in the spec. Doctor starts no problem recorder, so
 a release build writes no crash file; it runs no `sudo`, write, network or
