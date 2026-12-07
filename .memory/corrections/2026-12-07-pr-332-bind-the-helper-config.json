@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "An identity check before a helper call does not bind the call: the helper reopens its config by path and start for another root replaces it by rename, so the doctor reads the config from a held descriptor and discards the result when the path or file changed across the call.",
+  "evidence": "frostyard/intuneme PR #332, repository owner review round 2 of head a41b5c42b38c4472cc2d433e3d22f59c2e99733e",
+  "promoted_to": "AGENTS.md"
+}

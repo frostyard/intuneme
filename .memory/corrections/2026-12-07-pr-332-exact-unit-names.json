@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "systemctl list-units and list-unit-files take patterns and add no suffix, so a probe names microsoft-identity-device-broker.service, microsoft-identity-broker.service and intune-agent.timer exactly, and keeps the load state so a masked or broken broker is not read as the on-demand case.",
+  "evidence": "frostyard/intuneme PR #332, repository owner review round 2 of head a41b5c42b38c4472cc2d433e3d22f59c2e99733e",
+  "promoted_to": "AGENTS.md"
+}

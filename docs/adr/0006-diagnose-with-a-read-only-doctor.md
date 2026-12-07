@@ -58,15 +58,19 @@ changes nothing.
    - **The right container.** The helper serves the 1 installation baked into
      its root-owned config. Doctor runs the probe only when that config's
      machine, rootfs and UID match the root it was asked about; otherwise it
-     reports the mismatch and does not probe.
+     reports the mismatch and does not probe. Doctor reads that config from a
+     descriptor it keeps open, and checks after the call that the path still
+     names the same file, unchanged. If `start` for another root replaced the
+     config during the call, doctor discards the probe's result and says
+     so.
    - **No session prologue.** The probe does not wait for the bus. It sets
      its own runtime directory and session bus address, for its own shell
      only, since the helper's environment holds neither.
    - **Queries only.** It tests files and sockets and lists unit states and
-     unit files (`systemctl list-units`, `list-unit-files`). It starts,
-     restarts or activates nothing, and takes no argument from the caller.
-     A failed query is reported as failed, apart from an inactive or a
-     missing unit.
+     unit files (`systemctl list-units`, `list-unit-files`), naming each
+     unit exactly, with its suffix. It starts, restarts or activates
+     nothing, and takes no argument from the caller. A failed query is
+     reported as failed, apart from an inactive, masked or missing unit.
    - **Bounded.** The call returns within its bound even when a process that
      the user cannot signal still holds its output: the runner closes its
      side of the pipes after a short delay.

@@ -146,9 +146,13 @@ decision rationale rather than user-facing guides.
   `config.Load`'s defaults or `nspawn.HostDisplay`'s `:0`) for real state,
   and a failed query is never a pass. A step that runs a script through
   `nsenter-exec` checks that the helper's baked config names the selected
-  root before it calls the helper, names the environment the script needs
-  (the helper's own is fixed), and bounds the call with a test that holds
-  the output pipe open in a real subprocess.
+  root before it calls the helper, reads that config from a descriptor it
+  holds, and discards the result when the path was replaced or the file
+  changed across the call. It names the environment the script needs (the
+  helper's own is fixed), and bounds the call with a test that holds the
+  output pipe open in a real subprocess. A `systemctl` query names each
+  unit exactly, with its suffix, since its verbs take patterns, and keeps
+  the load state, so a masked or broken unit is never read as inactive.
 
 ## Container privilege policy
 
