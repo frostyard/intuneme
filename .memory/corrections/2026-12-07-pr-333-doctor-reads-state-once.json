@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "A state-reporting step reads a state file once from its own descriptor (config.Load re-stats and falls back to defaults), proves a PID by its command line, calls nothing that may start a session bus or dial TCP, and identifies a command by Cobra resolution rather than an argument scan; the first doctor branch missed each, and its fixes would not fit one PR under the cap.",
+  "evidence": "frostyard/intuneme PR #333; independent multi-lens review round 1 of branch feat/doctor-host-checks at 9ba2ec59128f303e94144dcaef4f56014413cbf0",
+  "promoted_to": "AGENTS.md"
+}

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "The doctor's JSON contract pins exact keys per status: 3 keys on a pass, 4 with a non-empty fix otherwise; a test requiring 4 keys everywhere contradicted the omitted-when-empty rule.",
+  "evidence": "frostyard/intuneme PR #333, repository owner review round 1 of head 56e0d391f8bc6a82e88490986847530d3d07ba88",
+  "promoted_to": "AGENTS.md"
+}

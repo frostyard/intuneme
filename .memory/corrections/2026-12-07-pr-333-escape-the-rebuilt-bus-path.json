@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "A rebuilt bus address escapes its path with godbus EscapeBusAddressValue (or the adapter dials the socket itself): godbus splits entries and keys before unescaping, so a raw or decoded path with delimiters can add a transport.",
+  "evidence": "frostyard/intuneme PR #333, repository owner review round 2 of head c51e39901b57a4388b97e27fb3199ba50b6be25b",
+  "promoted_to": "AGENTS.md"
+}

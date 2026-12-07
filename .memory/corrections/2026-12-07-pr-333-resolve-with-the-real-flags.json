@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "Startup that skips side effects resolves the command on the same tree and flags as execution, clix's common flags included: an earlier Cobra Find lacks them and an unknown long flag consumes the next token.",
+  "evidence": "frostyard/intuneme PR #333, repository owner review round 1 of head 56e0d391f8bc6a82e88490986847530d3d07ba88",
+  "promoted_to": "AGENTS.md"
+}
