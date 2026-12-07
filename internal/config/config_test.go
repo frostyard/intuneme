@@ -382,12 +382,6 @@ func TestConfigDecodeMatchesLoad(t *testing.T) {
 	}
 }
 
-// TestLoadFailsOnAnExistingConfigItCannotRead pins the exact condition Load
-// keeps when it is rewritten on top of Decode: a stat that succeeds followed by
-// a failed read returns that error, never the defaults. A directory at
-// config.toml gives that pair, because opening it succeeds and the read fails;
-// a default rootfs exists beside it, so returning the defaults would not be
-// caught by the rootfs check either.
 // TestDecodeDefaultsWithoutLoad pins Decode's own defaults and its default
 // rootfs validation, so losing either cannot hide behind the comparison in
 // TestConfigDecodeMatchesLoad: Load calls Decode, so a Decode that dropped a
@@ -426,6 +420,12 @@ func TestDecodeDefaultsWithoutLoad(t *testing.T) {
 	}
 }
 
+// TestLoadFailsOnAnExistingConfigItCannotRead pins the exact condition Load
+// keeps when it is rewritten on top of Decode: a stat that succeeds followed by
+// a failed read returns that error, never the defaults. A directory at
+// config.toml gives that pair, because opening it succeeds and the read fails;
+// a default rootfs exists beside it, so returning the defaults would not be
+// caught by the rootfs check either.
 func TestLoadFailsOnAnExistingConfigItCannotRead(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "intuneme")
 	if err := os.MkdirAll(filepath.Join(root, "rootfs"), 0o755); err != nil {
