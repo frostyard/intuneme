@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "The helper gives a fixed environment without XDG_RUNTIME_DIR or DBUS_SESSION_BUS_ADDRESS, so a probe without the session prologue sets them for its own shell, and a failed systemctl query is reported apart from an inactive or missing unit, never as a pass.",
+  "evidence": "frostyard/intuneme PR #332, repository owner review round 1 of head 8940d4f9ad038a2a8933daa712bc8bffc574b987",
+  "promoted_to": "AGENTS.md"
+}

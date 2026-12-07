@@ -140,6 +140,19 @@ decision rationale rather than user-facing guides.
   does` list when a feature is added or removed.
 - User-facing docs are separate: the MkDocs site content lives in `site/`
   (`mkdocs.yml`, published to GitHub Pages).
+- A plan step that reports host or container state names, for each check,
+  how an absent path, a path the user may not read and a present one
+  differ; it never takes a loader's default or a fallback value (such as
+  `config.Load`'s defaults or `nspawn.HostDisplay`'s `:0`) for real state,
+  and a failed query is never a pass. A step that runs a script through
+  `nsenter-exec` checks that the helper's baked config names the selected
+  root before it calls the helper, reads that config from a descriptor it
+  holds, and discards the result when the path was replaced or the file
+  changed across the call. It names the environment the script needs (the
+  helper's own is fixed), and bounds the call with a test that holds the
+  output pipe open in a real subprocess. A `systemctl` query names each
+  unit exactly, with its suffix, since its verbs take patterns, and keeps
+  the load state, so a masked or broken unit is never read as inactive.
 
 ## Container privilege policy
 

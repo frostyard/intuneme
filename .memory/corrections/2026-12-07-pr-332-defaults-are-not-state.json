@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "A readiness check must not trust a loader default or fallback: config.Load fills in defaults without config.toml and nspawn.HostDisplay returns :0 with no socket, so the doctor stats config.toml first and checks a real display socket.",
+  "evidence": "frostyard/intuneme PR #332, repository owner review round 1 of head 8940d4f9ad038a2a8933daa712bc8bffc574b987",
+  "promoted_to": "AGENTS.md"
+}

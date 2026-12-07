@@ -31,6 +31,7 @@ and [`.memory/README.md`](../.memory/README.md) describes the corrections inbox,
 - [0003 — Record problems with std/problems](adr/0003-record-problems-with-std-problems.md)
 - [0004 — Adopt the frostyard repository baseline](adr/0004-adopt-the-repository-baseline.md)
 - [0005 — Verify the container image signature before extraction](adr/0005-verify-the-container-image-signature-before-extraction.md)
+- [0006 — Diagnose with a read-only doctor](adr/0006-diagnose-with-a-read-only-doctor.md)
 - Org-wide decisions: [org-adrs.md](org-adrs.md)
 
 ### Design
@@ -59,7 +60,10 @@ and [`.memory/README.md`](../.memory/README.md) describes the corrections inbox,
 
 ### Plans
 
-No open plans. Finished plans were removed when their work landed
+- [0001 — `intuneme doctor`](plans/0001-doctor.md) — a read-only check of
+  the host and the running container, in 2 phases
+
+Finished plans are removed when their work lands
 ([ADR-0004](adr/0004-adopt-the-repository-baseline.md)); the designs and specs
 above describe the code as it is, and git history keeps the old plans.
 
