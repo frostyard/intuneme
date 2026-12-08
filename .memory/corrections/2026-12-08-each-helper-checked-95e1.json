@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "Check each privileged helper on its own: nsenter-exec and machine-exec each alone missing, each owned by a non-root UID with GID 0, and each group- or world-writable, so one helper's case never stands in for the other's.",
+  "evidence": "frostyard/intuneme P1-S1a owner review of head db39a728eccf430499e677769e5b96dbbf5b9ea4, plan docs/plans/0001-doctor.md row P1-S1a; TestDoctorHelpersStates/nsenter_helper_missing_alone, /machine_helper_missing_alone and their UID and write-bit cases fail when one helper's cases are dropped",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

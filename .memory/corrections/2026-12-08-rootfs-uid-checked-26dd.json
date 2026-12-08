@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "Check the rootfs owner UID on its own: a non-root UID with GID 0 still warns, so the UID is not tested only through a wrong GID.",
+  "evidence": "frostyard/intuneme P1-S1a owner review of head db39a728eccf430499e677769e5b96dbbf5b9ea4, plan docs/plans/0001-doctor.md row P1-S1a; TestDoctorHostChecks/rootfs_owned_by_a_non-root_uid_with_gid_0 fails without the UID-only fixture",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}
