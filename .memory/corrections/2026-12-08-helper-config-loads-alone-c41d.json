@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "Load the helper config whenever that file itself is safe, even when a separate executable is missing or unsafe: gating the load on all three files hides an independent config mismatch or parse error. host.helpers still checks both executables and reports the worst status with every condition named.",
+  "evidence": "frostyard/intuneme owner correction on d1208-10 at 52f7109e7ffb69a635359ba520c57f65770783c4 before independent review, plan docs/plans/0001-doctor.md row P1-S1a2; exercised by TestDoctorHelpersStates/a_missing_machine_helper_never_hides_a_mismatched_config and /a_missing_nsenter_helper_never_hides_a_config_parse_error",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

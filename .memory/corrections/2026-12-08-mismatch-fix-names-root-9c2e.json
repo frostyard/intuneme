@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "A helper config for another machine, rootfs or UID names the selected root in its fix: the fix is byte-exactly \"intuneme start --root \" plus the selected root, asserted for each of the three mismatch-only cases, so omitting the flag or substituting the default data root fails.",
+  "evidence": "frostyard/intuneme independent review round 1 of d1208-10 at 56dea175599f9f21c565a614d365b788f723f282, plan docs/plans/0001-doctor.md row P1-S1a2; exercised by TestDoctorHelpersStates/another_machine_warns_and_names_it, /another_rootfs_warns_and_names_it and /another_UID_warns_and_names_it, each asserting fix == \"intuneme start --root \" + root",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "Check the helper TOML's ownership and write bits on its own: a non-root UID with GID 0, group-writable and world-writable each fail the host.helpers check, apart from the helper binaries' cases.",
+  "evidence": "frostyard/intuneme independent review of P1-S1a at head db39a728eccf430499e677769e5b96dbbf5b9ea4, plan docs/plans/0001-doctor.md row P1-S1a; exercised by TestDoctorHelpersStates/helper_config_owned_by_a_non-root_uid_with_gid_0, /helper_config_group-writable and /helper_config_world-writable",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

@@ -22,10 +22,15 @@ type testRunner struct {
 	attached   [][]string
 	background [][]string
 	lookups    []string
+	machineOut []byte
+	machineErr error
 }
 
 func (r *testRunner) Run(name string, args ...string) ([]byte, error) {
 	r.calls = append(r.calls, append([]string{name}, args...))
+	if name == "machinectl" {
+		return r.machineOut, r.machineErr
+	}
 	return nil, nil
 }
 func (r *testRunner) RunAttached(name string, args ...string) error {
@@ -45,9 +50,12 @@ func (r *testRunner) LookPath(name string) (string, error) {
 }
 
 // fakeInfo is a stat result a test controls: the fixture cannot create sockets.
+// uid and gid stand in for the owner a root-owned fixture cannot have.
 type fakeInfo struct {
 	name string
 	mode os.FileMode
+	uid  uint32
+	gid  uint32
 }
 
 func (f fakeInfo) Name() string       { return f.name }
@@ -55,7 +63,13 @@ func (f fakeInfo) Size() int64        { return 0 }
 func (f fakeInfo) Mode() os.FileMode  { return f.mode }
 func (f fakeInfo) ModTime() time.Time { return time.Time{} }
 func (f fakeInfo) IsDir() bool        { return f.mode.IsDir() }
-func (f fakeInfo) Sys() any           { return nil }
+func (f fakeInfo) Sys() any           { return &syscall.Stat_t{Uid: f.uid, Gid: f.gid} }
+
+// proxyAnswer is one proxy's state as the fixture's status function reports it.
+type proxyAnswer struct {
+	state  ProxyState
+	detail string
+}
 
 // failingFile opens fine and fails on read, as an EIO after a good open.
 type failingFile struct{ err error }
@@ -79,31 +93,57 @@ func (memoryFile) Stat() (os.FileInfo, error) {
 // fixture builds one inert host tree: temporary directories, fake stat results
 // for the sockets and a recording runner.
 type fixture struct {
-	t              *testing.T
-	base, root     string
-	home, rtdir    string
-	uid            int
-	machine        string
-	cfgState       string // "file" (default), "absent" or "dir"
-	cfgBody        string
-	openErrs       map[string]error
-	openData       []byte // the opened handle's bytes, when they differ from the file
-	readErr        error
-	rootfsState    string // "dir" (default), "absent" or "file"
-	nspawn         bool
-	machinectl     bool
-	imageTool      bool
-	waylandEnv     string
-	waylandSock    bool
-	defaultWayland bool // wayland-0 exists while WAYLAND_DISPLAY is unset
-	display        string
-	x11Sock        bool
-	x11Sockets     []string // overrides the default X0 name
-	audioSock      bool
-	pulseSock      bool
-	noRuntime      bool
-	overrides      map[string]os.FileInfo
-	runner         *testRunner
+	t                *testing.T
+	base, root       string
+	home, rtdir      string
+	uid              int
+	machine          string
+	cfgState         string // "file" (default), "absent" or "dir"
+	cfgBody          string
+	openErrs         map[string]error
+	openData         []byte // the opened handle's bytes, when they differ from the file
+	readErr          error
+	rootfsState      string // "dir" (default), "absent" or "file"
+	nspawn           bool
+	machinectl       bool
+	imageTool        bool
+	waylandEnv       string
+	waylandSock      bool
+	defaultWayland   bool // wayland-0 exists while WAYLAND_DISPLAY is unset
+	display          string
+	x11Sock          bool
+	x11Sockets       []string // overrides the default X0 name
+	audioSock        bool
+	pulseSock        bool
+	noRuntime        bool
+	rootfsMode       os.FileMode
+	rootfsUID        uint32
+	rootfsGID        uint32
+	helperState      string // "files" (default), "absent" or "dir"
+	helperCfgState   string // "ok" (default), "absent" or "bad"
+	helperMode       os.FileMode
+	helperUID        uint32
+	helperModes      map[string]os.FileMode // per file: "helper" or "machine"
+	helperUIDs       map[string]uint32
+	missingHelpers   map[string]bool
+	helperCfgUID     uint32
+	helperCfgMode    os.FileMode
+	helperCfgFileUID uint32
+	helperMachine    string
+	helperRootfs     string
+	ruleState        string
+	polkitState      string
+	udevYubi         string
+	udevVideo        string
+	broker           bool
+	notify           bool
+	screencast       bool
+	proxy            map[string]proxyAnswer
+	proxyCalls       []string
+	machineErr       error
+	deny             map[string]error
+	overrides        map[string]os.FileInfo
+	runner           *testRunner
 }
 
 func must(t *testing.T, err error) {
@@ -133,26 +173,53 @@ func newFixture(t *testing.T) *fixture {
 		t: t, base: base, root: filepath.Join(base, "data", "intuneme"),
 		home: filepath.Join(base, "home"), rtdir: filepath.Join(base, "run"),
 		uid: os.Getuid(), machine: "docmachine",
+		rootfsMode: 0o755, helperMode: 0o755,
+		ruleState: "present", polkitState: "present", udevYubi: "present", udevVideo: "present",
 		nspawn: true, machinectl: true, imageTool: true,
 		waylandEnv: "wayland-0", waylandSock: true, audioSock: true,
 		openErrs: make(map[string]error), overrides: make(map[string]os.FileInfo),
-		runner: &testRunner{available: map[string]bool{}},
+		proxy: make(map[string]proxyAnswer), deny: make(map[string]error),
+		helperModes: make(map[string]os.FileMode), helperUIDs: make(map[string]uint32),
+		missingHelpers: make(map[string]bool),
+		runner:         &testRunner{available: map[string]bool{}, machineOut: []byte("Name=docmachine\n")},
 	}
+	f.helperMachine, f.helperRootfs, f.helperCfgUID = f.machine, f.rootfsPath(), uint32(f.uid)
 	return f
 }
 func (f *fixture) rootfsPath() string { return filepath.Join(f.root, "rootfs") }
 func (f *fixture) configPath() string { return filepath.Join(f.root, "config.toml") }
 func (f *fixture) x11Dir() string     { return filepath.Join(f.base, "x11") }
+func (f *fixture) paths() map[string]string {
+	p := filepath.Join(f.base, "paths")
+	libexec := filepath.Join(p, "libexec")
+	return map[string]string{
+		"helper": filepath.Join(libexec, "nsenter-exec"), "machine": filepath.Join(libexec, "machine-exec"),
+		"helperCfg": filepath.Join(libexec, "nsenter-exec.toml"), "rule": filepath.Join(p, "sudoers"),
+		"polkit": filepath.Join(p, "polkit"), "yubi": filepath.Join(p, "udev-yubikey"),
+		"video": filepath.Join(p, "udev-video"), "x11": f.x11Dir(),
+	}
+}
 
 // apply creates the tree, replaces the package seams and returns the options.
 func (f *fixture) apply() Options {
-	mkdir(f.t, f.root, f.home, f.rtdir, f.x11Dir())
+	p := f.paths()
+	mkdir(f.t, f.root, f.home, f.rtdir, filepath.Dir(p["helper"]), f.x11Dir())
 	switch f.rootfsState {
 	case "absent":
 	case "file":
 		write(f.t, f.rootfsPath(), "not a directory", 0o644)
 	default:
 		mkdir(f.t, f.rootfsPath())
+	}
+	if f.rootfsState != "absent" {
+		mode := os.ModeDir | f.rootfsMode
+		if f.rootfsState == "file" {
+			mode = f.rootfsMode
+		}
+		// The evaluator stats the resolved path, so the override uses it too.
+		resolved, err := filepath.EvalSymlinks(f.rootfsPath())
+		must(f.t, err)
+		f.overrides[resolved] = fakeInfo{name: "rootfs", mode: mode, uid: f.rootfsUID, gid: f.rootfsGID}
 	}
 	switch f.cfgState {
 	case "dir":
@@ -161,12 +228,60 @@ func (f *fixture) apply() Options {
 	default:
 		body := f.cfgBody
 		if body == "" {
-			body = fmt.Sprintf("machine_name = %q\nrootfs_path = %q\nhost_uid = %d\nhost_user = %q\n",
-				f.machine, f.rootfsPath(), f.uid, "tester")
+			body = fmt.Sprintf("machine_name = %q\nrootfs_path = %q\nhost_uid = %d\nhost_user = %q\nbroker_proxy = %t\nnotify_proxy = %t\nscreencast_proxy = %t\n",
+				f.machine, f.rootfsPath(), f.uid, "tester", f.broker, f.notify, f.screencast)
 		}
 		write(f.t, f.configPath(), body, 0o644)
 	}
+	for _, key := range []string{"helper", "machine"} {
+		if f.helperState == "absent" || f.missingHelpers[key] {
+			continue
+		}
+		if f.helperState == "dir" {
+			f.overrides[p[key]] = fakeInfo{name: key, mode: os.ModeDir | 0o755}
+			continue
+		}
+		write(f.t, p[key], "helper", 0o755)
+		mode, uid := f.helperMode, f.helperUID
+		if m, ok := f.helperModes[key]; ok {
+			mode = m
+		}
+		if u, ok := f.helperUIDs[key]; ok {
+			uid = u
+		}
+		f.overrides[p[key]] = fakeInfo{name: key, mode: mode, uid: uid}
+	}
+	if f.helperCfgState != "absent" {
+		body := fmt.Sprintf("machine = %q\nuser = %q\nuid = %d\ngid = %d\nhome = %q\nrootfs = %q\n",
+			f.helperMachine, "tester", f.helperCfgUID, f.helperCfgUID, "/home/tester", f.helperRootfs)
+		if f.helperCfgState == "bad" {
+			body = "not toml {{{\n"
+		}
+		write(f.t, p["helperCfg"], body, 0o644)
+		cfgMode, cfgUID := os.FileMode(0o644), f.helperCfgFileUID
+		if f.helperCfgMode != 0 {
+			cfgMode = f.helperCfgMode
+		}
+		f.overrides[p["helperCfg"]] = fakeInfo{name: "nsenter-exec.toml", mode: cfgMode, uid: cfgUID}
+	}
+	for key, state := range map[string]string{"rule": f.ruleState, "polkit": f.polkitState, "yubi": f.udevYubi, "video": f.udevVideo} {
+		switch state {
+		case "present":
+			write(f.t, p[key], key, 0o644)
+		case "dir":
+			mkdir(f.t, p[key])
+		case "eacces":
+			f.deny[p[key]] = syscall.EACCES
+		}
+	}
+	swap(f.t, &helperPath, p["helper"])
+	swap(f.t, &machineHelperPath, p["machine"])
+	swap(f.t, &helperConfigPath, p["helperCfg"])
+	swap(f.t, &sudoersRulePath, p["rule"])
+	swap(f.t, &polkitRulePath, p["polkit"])
 	swap(f.t, &x11SocketDir, f.x11Dir())
+	swap(f.t, &udevRulesPath, func() string { return p["yubi"] })
+	swap(f.t, &udevVideoRulesPath, func() string { return p["video"] })
 	// The checks only read the stat mode, so a socket is a mode bit here.
 	sock := func(path string) { f.overrides[path] = fakeInfo{name: filepath.Base(path), mode: os.ModeSocket} }
 	if f.waylandSock && f.waylandEnv != "" {
@@ -199,9 +314,13 @@ func (f *fixture) apply() Options {
 	f.runner.available["systemd-nspawn"] = f.nspawn
 	f.runner.available["machinectl"] = f.machinectl
 	f.runner.available["podman"] = f.imageTool
+	f.runner.machineErr = f.machineErr
 	return Options{
 		Root: f.root, Runner: f.runner,
 		Stat: func(path string) (os.FileInfo, error) {
+			if err, ok := f.deny[path]; ok {
+				return nil, err
+			}
 			if info, ok := f.overrides[path]; ok {
 				return info, nil
 			}
@@ -219,7 +338,13 @@ func (f *fixture) apply() Options {
 			}
 			return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		},
-		ProxyStatus: func(string) (ProxyState, string) { return ProxyRunning, "" },
+		ProxyStatus: func(name string) (ProxyState, string) {
+			f.proxyCalls = append(f.proxyCalls, name)
+			if answer, ok := f.proxy[name]; ok {
+				return answer.state, answer.detail
+			}
+			return ProxyRunning, "running"
+		},
 	}
 }
 func (f *fixture) run() Report { return Run(f.apply()) }
@@ -271,6 +396,28 @@ func TestDoctorHostChecks(t *testing.T) {
 		{name: "audio without runtime dir", id: "host.audio", mutate: func(f *fixture) { f.noRuntime = true }, want: Warn, wantText: "XDG_RUNTIME_DIR"},
 		{name: "config pass", id: "host.config", want: Pass, wantText: "is valid"},
 		{name: "config absent", id: "host.config", mutate: func(f *fixture) { f.cfgState = "absent" }, want: Warn, wantText: "not initialized", wantFix: "intuneme init"},
+		{name: "rootfs pass", id: "host.rootfs", want: Pass, wantText: "0:0"},
+		{name: "rootfs is a file", id: "host.rootfs", mutate: func(f *fixture) { f.rootfsState = "file" }, want: Warn, wantText: "not a directory", wantFix: "intuneme start"},
+		{name: "rootfs owned by a non-root uid with gid 0", id: "host.rootfs", mutate: func(f *fixture) { f.rootfsUID = uint32(f.uid) + 1000 }, want: Warn, wantText: fmt.Sprintf("%d:0", os.Getuid()+1000), wantFix: "intuneme start"},
+		{name: "rootfs wrong GID", id: "host.rootfs", mutate: func(f *fixture) { f.rootfsGID = 100 }, want: Warn, wantText: "100", wantFix: "intuneme start"},
+		{name: "rootfs mode 0775", id: "host.rootfs", mutate: func(f *fixture) { f.rootfsMode = 0o775 }, want: Warn, wantText: "0775", wantFix: "intuneme start"},
+		{name: "rootfs mode 02755", id: "host.rootfs", mutate: func(f *fixture) { f.rootfsMode = os.ModeSetgid | 0o755 }, want: Warn, wantText: "02755", wantFix: "intuneme start"},
+		{name: "rootfs mode 01755", id: "host.rootfs", mutate: func(f *fixture) { f.rootfsMode = os.ModeSticky | 0o755 }, want: Warn, wantText: "01755", wantFix: "intuneme start"},
+		{name: "rootfs mode 04755", id: "host.rootfs", mutate: func(f *fixture) { f.rootfsMode = os.ModeSetuid | 0o755 }, want: Warn, wantText: "04755", wantFix: "intuneme start"},
+		{name: "helpers pass", id: "host.helpers", want: Pass, wantText: "sudoers rule"},
+		{name: "helpers missing", id: "host.helpers", mutate: func(f *fixture) { f.helperState = "absent" }, want: Fail, wantText: "cannot stat", wantFix: "intuneme start"},
+		{name: "polkit pass", id: "host.polkit", want: Pass, wantText: "is installed"},
+		{name: "polkit absent", id: "host.polkit", mutate: func(f *fixture) { f.polkitState = "absent" }, want: Fail, wantText: "is missing", wantFix: "intuneme start"},
+		{name: "polkit unreadable", id: "host.polkit", mutate: func(f *fixture) { f.polkitState = "eacces" }, want: Skip, wantText: "could not be read"},
+		{name: "container pass", id: "host.container", want: Pass, wantText: "is running"},
+		{name: "container unknown", id: "host.container", mutate: func(f *fixture) {
+			f.runner.machineOut, f.machineErr = []byte("Could not get path to machine: No machine 'docmachine' known\n"), errors.New("exit status 1")
+		}, want: Warn, wantText: "not running", wantFix: "intuneme start"},
+		{name: "proxies pass", id: "host.proxies", mutate: func(f *fixture) { f.broker = true }, want: Pass, wantText: "broker"},
+		{name: "proxies none enabled", id: "host.proxies", want: Skip, wantText: "no proxy"},
+		{name: "udev pass", id: "host.udev", want: Pass, wantText: "udev rules"},
+		{name: "udev video rule missing", id: "host.udev", mutate: func(f *fixture) { f.udevVideo = "absent" }, want: Warn, wantText: "not installed", wantFix: "intuneme udev install"},
+		{name: "udev YubiKey rule missing", id: "host.udev", mutate: func(f *fixture) { f.udevYubi = "absent" }, want: Warn, wantText: "not installed", wantFix: "intuneme udev install"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -401,6 +548,205 @@ func TestDoctorConfigStates(t *testing.T) {
 	}
 }
 
+func TestDoctorHelpersStates(t *testing.T) {
+	tests := []struct {
+		name                        string
+		mutate                      func(*fixture)
+		want                        Status
+		wantText, wantFix, alsoText string
+		mismatchFixExact            bool
+	}{
+		{name: "unreadable rule is not a failure", mutate: func(f *fixture) { f.ruleState = "eacces" }, want: Warn, wantText: "could not be read"},
+		{name: "absent rule fails", mutate: func(f *fixture) { f.ruleState = "absent" }, want: Fail, wantText: "missing"},
+		{name: "rule is a directory", mutate: func(f *fixture) { f.ruleState = "dir" }, want: Fail, wantText: "not a regular file"},
+		{name: "helper is a directory", mutate: func(f *fixture) { f.helperState = "dir" }, want: Fail, wantText: "not a regular file"},
+		{name: "missing helper config fails", mutate: func(f *fixture) { f.helperCfgState = "absent" }, want: Fail, wantText: "cannot stat"},
+		{name: "helper config does not parse", mutate: func(f *fixture) { f.helperCfgState = "bad" }, want: Fail, wantText: "does not load"},
+		{name: "nsenter helper missing alone", mutate: func(f *fixture) { f.missingHelpers["helper"] = true }, want: Fail, wantText: "nsenter-exec"},
+		{name: "machine helper missing alone", mutate: func(f *fixture) { f.missingHelpers["machine"] = true }, want: Fail, wantText: "machine-exec"},
+		{name: "nsenter helper owned by a non-root uid with gid 0", mutate: func(f *fixture) { f.helperUIDs["helper"] = uint32(f.uid) + 1000 }, want: Fail, wantText: "not root"},
+		{name: "machine helper owned by a non-root uid with gid 0", mutate: func(f *fixture) { f.helperUIDs["machine"] = uint32(f.uid) + 1000 }, want: Fail, wantText: "not root"},
+		{name: "nsenter helper group-writable", mutate: func(f *fixture) { f.helperModes["helper"] = 0o775 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "machine helper group-writable", mutate: func(f *fixture) { f.helperModes["machine"] = 0o775 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "nsenter helper world-writable", mutate: func(f *fixture) { f.helperModes["helper"] = 0o757 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "machine helper world-writable", mutate: func(f *fixture) { f.helperModes["machine"] = 0o757 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "helper config owned by a non-root uid with gid 0", mutate: func(f *fixture) { f.helperCfgFileUID = uint32(f.uid) + 1000 }, want: Fail, wantText: "not root"},
+		{name: "helper config group-writable", mutate: func(f *fixture) { f.helperCfgMode = 0o664 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "helper config world-writable", mutate: func(f *fixture) { f.helperCfgMode = 0o646 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "helper not owned by root fails", mutate: func(f *fixture) { f.helperUID = uint32(f.uid) + 1000 }, want: Fail, wantText: "not root"},
+		{name: "group-writable helper fails", mutate: func(f *fixture) { f.helperMode = 0o775 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "world-writable helper fails", mutate: func(f *fixture) { f.helperMode = 0o757 }, want: Fail, wantText: "group- or world-writable"},
+		{name: "another machine warns and names it", mutate: func(f *fixture) { f.helperMachine = "othermachine" }, want: Warn, wantText: "othermachine", mismatchFixExact: true},
+		{name: "another rootfs warns and names it", mutate: func(f *fixture) { f.helperRootfs = filepath.Join(f.base, "other", "rootfs") }, want: Warn, mismatchFixExact: true},
+		{name: "another UID warns and names it", mutate: func(f *fixture) { f.helperCfgUID = uint32(f.uid) + 1 }, want: Warn, mismatchFixExact: true},
+		{name: "a mismatch never hides an unreadable rule", mutate: func(f *fixture) { f.helperMachine, f.ruleState = "othermachine", "eacces" }, want: Warn, wantText: "othermachine", alsoText: "could not be read"},
+		{name: "an absent rule never hides another root's config", mutate: func(f *fixture) {
+			f.helperMachine, f.ruleState = "othermachine", "absent"
+		}, want: Fail, wantText: "sudoers rule", alsoText: "othermachine"},
+		{name: "a missing machine helper never hides a mismatched config", mutate: func(f *fixture) {
+			f.missingHelpers["machine"], f.helperMachine = true, "othermachine"
+		}, want: Fail, wantText: "machine-exec", alsoText: "othermachine"},
+		{name: "a missing nsenter helper never hides a config parse error", mutate: func(f *fixture) {
+			f.missingHelpers["helper"], f.helperCfgState = true, "bad"
+		}, want: Fail, wantText: "does not load", alsoText: "nsenter-exec"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			tt.mutate(f)
+			c := checkByID(t, f.run(), "host.helpers")
+			assertCheck(t, c, tt.want, tt.wantText, tt.wantFix)
+			if tt.alsoText != "" && !strings.Contains(c.Message, tt.alsoText) {
+				t.Errorf("message %q does not also name %q", c.Message, tt.alsoText)
+			}
+			if tt.mismatchFixExact {
+				if got, want := c.Fix, "intuneme start --root "+f.root; got != want {
+					t.Fatalf("fix = %q, want exactly %q", got, want)
+				}
+			}
+			if tt.name == "another rootfs warns and names it" && !strings.Contains(c.Message, f.helperRootfs) {
+				t.Errorf("message %q does not name %q", c.Message, f.helperRootfs)
+			}
+			if tt.name == "another UID warns and names it" && !strings.Contains(c.Message, fmt.Sprintf("uid %d", f.uid+1)) {
+				t.Errorf("message %q does not name the other uid", c.Message)
+			}
+		})
+	}
+}
+
+func TestDoctorMachineQueryError(t *testing.T) {
+	tests := []struct {
+		name               string
+		broker             bool
+		out                []byte
+		wantText, wantSkip string
+	}{
+		{name: "unknown machine is a stopped container", broker: true, out: []byte("Could not get path to machine: No machine 'docmachine' known\n"), wantText: "not running", wantSkip: "not running"},
+		{name: "a failed query keeps its error", broker: true, wantText: "D-Bus connection failed", wantSkip: "D-Bus connection failed"},
+		{name: "unknown machine with no proxies enabled", out: []byte("Could not get path to machine: No machine 'docmachine' known\n"), wantText: "not running", wantSkip: "not running"},
+		{name: "a failed query with no proxies enabled", wantText: "D-Bus connection failed", wantSkip: "D-Bus connection failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.broker = tt.broker
+			f.runner.machineOut = tt.out
+			if tt.wantText == "not running" {
+				f.machineErr = errors.New("exit status 1")
+			} else {
+				f.machineErr = errors.New("machinectl: D-Bus connection failed")
+			}
+			report := f.run()
+			c := checkByID(t, report, "host.container")
+			assertCheck(t, c, Warn, tt.wantText, "intuneme start")
+			if tt.wantText != "not running" && strings.Contains(c.Message, "not running") {
+				t.Fatalf("message %q reports a failed query as not running", c.Message)
+			}
+			for _, id := range []string{"host.proxies", "host.udev"} {
+				got := checkByID(t, report, id)
+				if got.Status != Skip || !strings.Contains(got.Message, tt.wantSkip) {
+					t.Fatalf("%s = %+v, want a skip naming %q", id, got, tt.wantSkip)
+				}
+				if got.Fix == "" {
+					t.Errorf("%s is skip without a fix", id)
+				}
+			}
+			if len(f.proxyCalls) != 0 {
+				t.Errorf("asked about %v while the machine query failed", f.proxyCalls)
+			}
+			// Every check that did not pass names a fix, the skipped ones included.
+			for _, got := range report.Checks {
+				if got.Status != Pass && got.Fix == "" {
+					t.Errorf("%s is %s without a fix", got.ID, got.Status)
+				}
+			}
+		})
+	}
+}
+
+func TestDoctorAsksOnlyEnabledProxies(t *testing.T) {
+	tests := []struct {
+		name              string
+		mutate            func(*fixture)
+		want              Status
+		wantText, wantFix string
+		wantFixExact      string
+		wantCalls         string
+	}{
+		{name: "notification only", mutate: func(f *fixture) { f.notify = true }, want: Pass, wantCalls: ProxyNotify},
+		{name: "screencast only", mutate: func(f *fixture) { f.screencast = true }, want: Pass, wantCalls: ProxyScreencast},
+		{name: "the broker is never asked when disabled", mutate: func(f *fixture) {
+			f.notify = true
+			f.proxy[ProxyBroker] = proxyAnswer{state: ProxyStopped}
+		}, want: Pass, wantCalls: ProxyNotify},
+		{name: "a stopped proxy warns with stop then start", mutate: func(f *fixture) {
+			f.broker = true
+			f.proxy[ProxyBroker] = proxyAnswer{state: ProxyStopped, detail: "PID file is stale"}
+		}, want: Warn, wantText: "not running", wantFixExact: "intuneme stop, then intuneme start", wantCalls: ProxyBroker},
+		{name: "an unknown proxy warns", mutate: func(f *fixture) {
+			f.broker = true
+			f.proxy[ProxyBroker] = proxyAnswer{state: ProxyUnknown, detail: "no session bus"}
+		}, want: Warn, wantText: "unknown", wantCalls: ProxyBroker},
+		{name: "no proxy enabled asks nothing", want: Skip, wantText: "no proxy"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			if tt.mutate != nil {
+				tt.mutate(f)
+			}
+			c := checkByID(t, f.run(), "host.proxies")
+			assertCheck(t, c, tt.want, tt.wantText, tt.wantFix)
+			if tt.wantFixExact != "" && c.Fix != tt.wantFixExact {
+				t.Fatalf("fix = %q, want exactly %q", c.Fix, tt.wantFixExact)
+			}
+			if got := strings.Join(f.proxyCalls, ","); got != tt.wantCalls {
+				t.Fatalf("asked about %q, want %q", got, tt.wantCalls)
+			}
+		})
+	}
+}
+
+func TestDoctorBeforeInit(t *testing.T) {
+	f := newFixture(t)
+	f.cfgState, f.rootfsState = "absent", "absent"
+	report := f.run()
+	wantIDs := []string{
+		"host.nspawn", "host.image-tool", "host.display", "host.audio", "host.config", "host.rootfs",
+		"host.helpers", "host.polkit", "host.container", "host.proxies", "host.udev",
+	}
+	if len(report.Checks) != len(wantIDs) {
+		t.Fatalf("got %d checks, want %d", len(report.Checks), len(wantIDs))
+	}
+	for i, id := range wantIDs {
+		if report.Checks[i].ID != id {
+			t.Fatalf("check %d is %s, want %s", i, report.Checks[i].ID, id)
+		}
+	}
+	for _, c := range report.Checks[:4] {
+		if c.Status == Skip {
+			t.Errorf("%s is skip before init; want it to run", c.ID)
+		}
+	}
+	if got := checkByID(t, report, "host.config"); got.Status != Warn {
+		t.Errorf("host.config status = %s, want warn", got.Status)
+	}
+	for _, c := range report.Checks[5:] {
+		if c.Status != Skip {
+			t.Errorf("%s status = %s, want skip", c.ID, c.Status)
+		}
+		if !strings.Contains(c.Message, "host.config") {
+			t.Errorf("%s skip message %q does not name host.config", c.ID, c.Message)
+		}
+	}
+	// Every check that did not pass names a fix, each skip included.
+	for _, c := range report.Checks {
+		if c.Status != Pass && c.Fix == "" {
+			t.Errorf("%s is %s without a fix", c.ID, c.Status)
+		}
+	}
+}
+
 func TestDoctorImageToolNeedsInit(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -428,6 +774,9 @@ func TestDoctorReportJSON(t *testing.T) {
 	f := newFixture(t)
 	f.waylandSock, f.waylandEnv = false, "" // host.display fails
 	f.audioSock = false                     // host.audio warns
+	f.broker = true
+	f.proxy[ProxyBroker] = proxyAnswer{state: ProxyUnknown, detail: "no session bus"}
+	f.polkitState = "eacces" // host.polkit skips
 	report := f.run()
 	raw, err := json.Marshal(report)
 	must(t, err)
@@ -437,7 +786,10 @@ func TestDoctorReportJSON(t *testing.T) {
 		t.Fatalf("report keys = %v, want exactly checks and summary", sortedKeys(top))
 	}
 	// The order oracle is written out here, never read from the package.
-	wantIDs := []string{"host.nspawn", "host.image-tool", "host.display", "host.audio", "host.config"}
+	wantIDs := []string{
+		"host.nspawn", "host.image-tool", "host.display", "host.audio", "host.config", "host.rootfs",
+		"host.helpers", "host.polkit", "host.container", "host.proxies", "host.udev",
+	}
 	var checks []json.RawMessage
 	must(t, json.Unmarshal(top["checks"], &checks))
 	if len(checks) != len(wantIDs) {
@@ -467,7 +819,7 @@ func TestDoctorReportJSON(t *testing.T) {
 			t.Errorf("%s (%s) has keys %q, want exactly %q", id, status, got, wantKeys)
 		}
 	}
-	for _, status := range []Status{Pass, Warn, Fail} {
+	for _, status := range []Status{Pass, Warn, Fail, Skip} {
 		if counts[status] == 0 {
 			t.Errorf("the fixture produced no %s check; the per-status key check is incomplete", status)
 		}
@@ -518,15 +870,23 @@ func TestDoctorTextForm(t *testing.T) {
 
 func TestDoctorRunsOnlyReadCommands(t *testing.T) {
 	f := newFixture(t)
+	f.broker, f.notify, f.screencast = true, true, true
 	report := f.run()
 	for _, c := range report.Checks {
 		if c.Status != Pass {
 			t.Fatalf("fixture did not reach a pass: %+v", report.Checks)
 		}
 	}
-	// The first 5 checks query installed tools only; nothing is run.
+	queried := false
 	for _, call := range f.runner.calls {
-		t.Errorf("doctor ran a command: %v", call)
+		if call[0] == "machinectl" && len(call) == 3 && call[1] == "show" && call[2] == f.machine {
+			queried = true
+			continue
+		}
+		t.Errorf("doctor ran a command outside the read list: %v", call)
+	}
+	if !queried {
+		t.Errorf("doctor made no machine state query; calls were %v", f.runner.calls)
 	}
 	if len(f.runner.attached) != 0 || len(f.runner.background) != 0 {
 		t.Errorf("doctor ran an attached or background command: %v %v", f.runner.attached, f.runner.background)
@@ -542,5 +902,8 @@ func TestDoctorRunsOnlyReadCommands(t *testing.T) {
 		if name == "sudo" || !readList[name] {
 			t.Errorf("doctor looked up %q, outside the read list", name)
 		}
+	}
+	if len(f.proxyCalls) != 3 {
+		t.Errorf("asked about %v, want all 3 enabled proxies", f.proxyCalls)
 	}
 }

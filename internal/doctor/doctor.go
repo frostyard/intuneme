@@ -2,9 +2,8 @@
 // `intuneme doctor` (ADR-0006). Every check reads real state: an absent path,
 // one the user may not read and a present one are three results, a loader
 // default is never taken for state, and a failed query is never a pass. The
-// package runs no sudo, writes no file and records no problem. This step holds
-// the report and the first 5 host checks; P1-S1a2 adds the other 6 and P1-S1b
-// the command.
+// package runs no sudo, writes no file and records no problem. It reports the
+// 11 host checks; P1-S1b adds the command.
 package doctor
 
 import (
@@ -19,10 +18,12 @@ import (
 	"syscall"
 
 	"github.com/frostyard/intuneme/internal/config"
+	"github.com/frostyard/intuneme/internal/nshelper"
 	"github.com/frostyard/intuneme/internal/nspawn"
 	"github.com/frostyard/intuneme/internal/prereq"
 	"github.com/frostyard/intuneme/internal/puller"
 	"github.com/frostyard/intuneme/internal/runner"
+	"github.com/frostyard/intuneme/internal/udev"
 )
 
 // Status is a check's outcome.
@@ -107,10 +108,22 @@ type Options struct {
 	ProxyStatus ProxyStatus // reports one proxy, only while the container runs
 }
 
+// hostCheckIDs are the checks P1-S1a2 adds, in report order.
+var hostCheckIDs = []string{
+	"host.rootfs", "host.helpers", "host.polkit", "host.container", "host.proxies", "host.udev",
+}
+
 // The path and function seams a test replaces. Only tests write them.
 var (
-	x11SocketDir      = "/tmp/.X11-unix"
-	hostWaylandSocket = nspawn.HostWaylandSocket
+	helperPath         = nshelper.Path
+	machineHelperPath  = nshelper.MachineHelperPath
+	helperConfigPath   = nshelper.ConfigPath
+	sudoersRulePath    = "/etc/sudoers.d/intuneme-exec"
+	polkitRulePath     = "/etc/polkit-1/rules.d/50-intuneme.rules"
+	x11SocketDir       = "/tmp/.X11-unix"
+	udevRulesPath      = udev.RulesPath
+	udevVideoRulesPath = udev.VideoRulesPath
+	hostWaylandSocket  = nspawn.HostWaylandSocket
 )
 
 type evaluator struct {
@@ -122,6 +135,8 @@ type evaluator struct {
 	configStatus   Status
 	configMessage  string
 	configFix      string
+	containerUp    bool
+	containerDown  string
 }
 
 // Run evaluates the host checks and returns them in the plan's order.
@@ -148,6 +163,16 @@ func Run(opts Options) Report {
 	e.checkDisplay()
 	e.checkAudio()
 	e.add("host.config", e.configStatus, e.configMessage, e.configFix)
+	if e.configOK {
+		e.checkRootfs()
+		e.checkHelpers()
+		e.checkPolkit()
+		e.checkContainer()
+		e.checkProxies()
+		e.checkUdev()
+	} else {
+		e.skipAfterConfig()
+	}
 	return Report{Checks: e.checks, Summary: summarize(e.checks)}
 }
 
@@ -376,6 +401,299 @@ func (e *evaluator) checkAudio() {
 	}
 	e.add(id, Warn, "no PipeWire or PulseAudio socket: "+strings.Join(problems, "; "),
 		"start PipeWire or PulseAudio in the graphical session")
+}
+
+// skipAfterConfig marks every check P1-S1a2 adds as skip, naming host.config
+// as the reason, until host.config passes.
+func (e *evaluator) skipAfterConfig() {
+	const reason = "skipped: host.config did not pass"
+	const fix = "fix the `host.config` check, then run `intuneme doctor` again"
+	for _, id := range hostCheckIDs {
+		e.add(id, Skip, reason, fix)
+	}
+}
+
+// checkRootfs wants a directory owned by 0:0, mode 0755, no special bit, as
+// `start` reconciles it.
+func (e *evaluator) checkRootfs() {
+	const id = "host.rootfs"
+	info, err := e.opts.Stat(e.resolvedRootfs)
+	if err != nil {
+		e.add(id, Warn, fmt.Sprintf("cannot stat rootfs %s: %v", e.resolvedRootfs, err), "intuneme start")
+		return
+	}
+	if !info.IsDir() {
+		e.add(id, Warn, fmt.Sprintf("rootfs %s is not a directory", e.resolvedRootfs), "intuneme start")
+		return
+	}
+	uid, gid, ok := owner(info)
+	if !ok {
+		e.add(id, Warn, fmt.Sprintf("cannot read the ownership of rootfs %s", e.resolvedRootfs), "intuneme start")
+		return
+	}
+	mode := info.Mode()
+	if uid == 0 && gid == 0 && mode.Perm() == 0o755 && mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) == 0 {
+		e.add(id, Pass, fmt.Sprintf("rootfs %s is owned by 0:0 with mode 0755", e.resolvedRootfs), "")
+		return
+	}
+	e.add(id, Warn, fmt.Sprintf("rootfs %s is owned by %d:%d with mode %s; want 0:0 and 0755",
+		e.resolvedRootfs, uid, gid, modeString(mode)), "intuneme start")
+}
+
+// modeString renders permissions as chmod spells them, special bits included.
+func modeString(mode os.FileMode) string {
+	perm := uint32(mode.Perm())
+	if mode&os.ModeSetuid != 0 {
+		perm |= 0o4000
+	}
+	if mode&os.ModeSetgid != 0 {
+		perm |= 0o2000
+	}
+	if mode&os.ModeSticky != 0 {
+		perm |= 0o1000
+	}
+	return fmt.Sprintf("%04o", perm)
+}
+
+func owner(info os.FileInfo) (uid, gid uint32, ok bool) {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, 0, false
+	}
+	return stat.Uid, stat.Gid, true
+}
+
+// unsafeHelperProblem reports what is wrong with one helper file, or "" when it
+// is a root-owned regular file others cannot write. It stats only:
+// sudoers.IsInstalled reads a denied stat as absent.
+func (e *evaluator) unsafeHelperProblem(path string) string {
+	info, err := e.opts.Stat(path)
+	if err != nil {
+		return fmt.Sprintf("cannot stat %s: %v", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Sprintf("%s is not a regular file", path)
+	}
+	uid, _, ok := owner(info)
+	if !ok {
+		return fmt.Sprintf("cannot read the ownership of %s", path)
+	}
+	if uid != 0 {
+		return fmt.Sprintf("%s is owned by uid %d, not root", path, uid)
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Sprintf("%s is group- or world-writable", path)
+	}
+	return ""
+}
+
+// checkHelpers reports the helpers, their config and the sudoers rule
+// independently: the status is the worst condition and the message names every
+// one, so another root's config never hides an unreadable rule.
+func (e *evaluator) checkHelpers() {
+	const id = "host.helpers"
+	var failParts, warnParts []string
+	for _, path := range []string{helperPath, machineHelperPath} {
+		if problem := e.unsafeHelperProblem(path); problem != "" {
+			failParts = append(failParts, problem)
+		}
+	}
+	// LoadConfig opens the path again, so it runs only after the stat above
+	// called the config a regular file: opening a FIFO or a device would block.
+	// The config's own safety gates the load; a problem with either executable
+	// must not hide an independent parse error or mismatch.
+	configSafe := true
+	if problem := e.unsafeHelperProblem(helperConfigPath); problem != "" {
+		failParts = append(failParts, problem)
+		configSafe = false
+	}
+	mismatched := false
+	if configSafe {
+		helperCfg, err := nshelper.LoadConfig(helperConfigPath)
+		if err != nil {
+			failParts = append(failParts, fmt.Sprintf("helper config %s does not load: %v", helperConfigPath, err))
+		} else if mismatch := e.helperMismatch(helperCfg); mismatch != "" {
+			warnParts = append(warnParts, mismatch)
+			mismatched = true
+		}
+	}
+	switch status, message := e.sudoersRuleState(); status {
+	case Fail:
+		failParts = append(failParts, message)
+	case Warn:
+		warnParts = append(warnParts, message)
+	}
+	parts := append(append([]string{}, failParts...), warnParts...)
+	switch {
+	case len(failParts) > 0:
+		e.add(id, Fail, strings.Join(parts, "; "), "intuneme start")
+	case len(warnParts) > 0:
+		fix := "intuneme start"
+		if mismatched {
+			fix = fmt.Sprintf("intuneme start --root %s", e.opts.Root)
+		}
+		e.add(id, Warn, strings.Join(parts, "; "), fix)
+	default:
+		e.add(id, Pass, "both helpers and the sudoers rule are installed for this root", "")
+	}
+}
+
+// helperMismatch reports a config for another machine, rootfs or UID.
+func (e *evaluator) helperMismatch(helperCfg *nshelper.Config) string {
+	if e.cfg == nil {
+		return ""
+	}
+	helperRootfs, err := filepath.EvalSymlinks(helperCfg.Rootfs)
+	if err != nil {
+		helperRootfs = filepath.Clean(helperCfg.Rootfs)
+	}
+	if helperCfg.Machine == e.cfg.MachineName && helperRootfs == e.resolvedRootfs &&
+		int(helperCfg.UID) == e.cfg.HostUID {
+		return ""
+	}
+	return fmt.Sprintf("helper config serves machine %q at rootfs %s for uid %d; this root expects machine %q at %s for uid %d",
+		helperCfg.Machine, helperRootfs, helperCfg.UID, e.cfg.MachineName, e.resolvedRootfs, e.cfg.HostUID)
+}
+
+// sudoersRuleState reports the rule present, absent or unreadable by this user;
+// an absent rule fails, an unreadable one only warns.
+func (e *evaluator) sudoersRuleState() (Status, string) {
+	info, err := e.opts.Stat(sudoersRulePath)
+	if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return Fail, fmt.Sprintf("sudoers rule %s is missing", sudoersRulePath)
+		case errors.Is(err, fs.ErrPermission):
+			return Warn, fmt.Sprintf("sudoers rule %s could not be read: %v", sudoersRulePath, err)
+		default:
+			return Fail, fmt.Sprintf("cannot stat sudoers rule %s: %v", sudoersRulePath, err)
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return Fail, fmt.Sprintf("sudoers rule %s is not a regular file", sudoersRulePath)
+	}
+	return Pass, ""
+}
+
+// checkPolkit reports the polkit rule; one this user may not read is a skip.
+func (e *evaluator) checkPolkit() {
+	const id = "host.polkit"
+	info, err := e.opts.Stat(polkitRulePath)
+	if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			e.add(id, Fail, fmt.Sprintf("polkit rule %s is missing", polkitRulePath), "intuneme start")
+		case errors.Is(err, fs.ErrPermission):
+			e.add(id, Skip, fmt.Sprintf("polkit rule %s could not be read: %v", polkitRulePath, err),
+				"run `intuneme doctor` as a user that may read /etc/polkit-1/rules.d")
+		default:
+			e.add(id, Fail, fmt.Sprintf("cannot stat polkit rule %s: %v", polkitRulePath, err), "intuneme start")
+		}
+		return
+	}
+	if !info.Mode().IsRegular() {
+		e.add(id, Fail, fmt.Sprintf("polkit rule %s is not a regular file", polkitRulePath), "intuneme start")
+		return
+	}
+	e.add(id, Pass, fmt.Sprintf("polkit rule %s is installed", polkitRulePath), "")
+}
+
+// checkContainer queries the machine once. An unknown machine is a stopped
+// container; any other failure keeps its error, never "not running".
+func (e *evaluator) checkContainer() {
+	const id = "host.container"
+	out, err := e.opts.Runner.Run("machinectl", "show", e.cfg.MachineName)
+	text := string(out)
+	unknown := strings.Contains(text, "No machine") || strings.Contains(text, "is not running")
+	switch {
+	case err == nil:
+		e.containerUp = true
+		e.add(id, Pass, fmt.Sprintf("container %s is running", e.cfg.MachineName), "")
+	case unknown:
+		e.containerDown = fmt.Sprintf("the container %s is not running", e.cfg.MachineName)
+		e.add(id, Warn, e.containerDown, "intuneme start")
+	default:
+		e.containerDown = fmt.Sprintf("cannot query container %s: %v", e.cfg.MachineName, err)
+		if detail := strings.TrimSpace(string(out)); detail != "" {
+			e.containerDown += fmt.Sprintf(" (%s)", detail)
+		}
+		e.add(id, Warn, e.containerDown, "intuneme start")
+	}
+}
+
+// checkProxies asks each enabled proxy about itself, never a disabled one or the
+// broker when the broker proxy is off. `start` returns early while the machine
+// runs, so the fix is stop and then start.
+func (e *evaluator) checkProxies() {
+	const id = "host.proxies"
+	var names []string
+	if e.cfg.BrokerProxy {
+		names = append(names, ProxyBroker)
+	}
+	if e.cfg.NotifyProxy {
+		names = append(names, ProxyNotify)
+	}
+	if e.cfg.ScreencastProxy {
+		names = append(names, ProxyScreencast)
+	}
+	if !e.containerUp {
+		e.add(id, Skip, "skipped: "+e.containerDown, "intuneme start")
+		return
+	}
+	if len(names) == 0 {
+		e.add(id, Skip, "no proxy is enabled", "enable one with `intuneme config broker-proxy enable`")
+		return
+	}
+	if e.opts.ProxyStatus == nil {
+		e.add(id, Warn, "cannot query the proxies: no status function is available", "intuneme status")
+		return
+	}
+	var notRunning []string
+	for _, name := range names {
+		state, detail := e.opts.ProxyStatus(name)
+		if state == ProxyRunning {
+			continue
+		}
+		problem := fmt.Sprintf("%s proxy is not running", name)
+		if state == ProxyUnknown {
+			problem = fmt.Sprintf("%s proxy state is unknown", name)
+		} else if state != ProxyStopped {
+			problem = fmt.Sprintf("%s proxy state is %q", name, state)
+		}
+		if detail != "" {
+			problem += ": " + detail
+		}
+		notRunning = append(notRunning, problem)
+	}
+	if len(notRunning) == 0 {
+		e.add(id, Pass, fmt.Sprintf("enabled proxies are running: %s", strings.Join(names, ", ")), "")
+		return
+	}
+	e.add(id, Warn, "not running: "+strings.Join(notRunning, "; "), "intuneme stop, then intuneme start")
+}
+
+// checkUdev reports the two host udev rule files the container needs.
+func (e *evaluator) checkUdev() {
+	const id = "host.udev"
+	if !e.containerUp {
+		e.add(id, Skip, "skipped: "+e.containerDown, "intuneme start")
+		return
+	}
+	var problems []string
+	for _, path := range []string{udevRulesPath(), udevVideoRulesPath()} {
+		info, err := e.opts.Stat(path)
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("%s: %v", path, err))
+		case !info.Mode().IsRegular():
+			problems = append(problems, fmt.Sprintf("%s is not a regular file", path))
+		}
+	}
+	if len(problems) == 0 {
+		e.add(id, Pass, "YubiKey and video udev rules are installed", "")
+		return
+	}
+	e.add(id, Warn, "udev rules are not installed: "+strings.Join(problems, "; "), "intuneme udev install")
 }
 
 func (e *evaluator) isSocket(path string) bool {
