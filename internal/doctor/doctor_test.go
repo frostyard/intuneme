@@ -582,6 +582,12 @@ func TestDoctorHelpersStates(t *testing.T) {
 		{name: "an absent rule never hides another root's config", mutate: func(f *fixture) {
 			f.helperMachine, f.ruleState = "othermachine", "absent"
 		}, want: Fail, wantText: "sudoers rule", alsoText: "othermachine"},
+		{name: "a missing machine helper never hides a mismatched config", mutate: func(f *fixture) {
+			f.missingHelpers["machine"], f.helperMachine = true, "othermachine"
+		}, want: Fail, wantText: "machine-exec", alsoText: "othermachine"},
+		{name: "a missing nsenter helper never hides a config parse error", mutate: func(f *fixture) {
+			f.missingHelpers["helper"], f.helperCfgState = true, "bad"
+		}, want: Fail, wantText: "does not load", alsoText: "nsenter-exec"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -605,21 +611,24 @@ func TestDoctorHelpersStates(t *testing.T) {
 func TestDoctorMachineQueryError(t *testing.T) {
 	tests := []struct {
 		name               string
+		broker             bool
 		out                []byte
 		wantText, wantSkip string
 	}{
-		{name: "unknown machine is a stopped container", out: []byte("Could not get path to machine: No machine 'docmachine' known\n"), wantText: "not running", wantSkip: "not running"},
-		{name: "a failed query keeps its error", wantText: "D-Bus connection failed", wantSkip: "D-Bus connection failed"},
+		{name: "unknown machine is a stopped container", broker: true, out: []byte("Could not get path to machine: No machine 'docmachine' known\n"), wantText: "not running", wantSkip: "not running"},
+		{name: "a failed query keeps its error", broker: true, wantText: "D-Bus connection failed", wantSkip: "D-Bus connection failed"},
+		{name: "unknown machine with no proxies enabled", out: []byte("Could not get path to machine: No machine 'docmachine' known\n"), wantText: "not running", wantSkip: "not running"},
+		{name: "a failed query with no proxies enabled", wantText: "D-Bus connection failed", wantSkip: "D-Bus connection failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
-			f.broker = true
+			f.broker = tt.broker
 			f.runner.machineOut = tt.out
-			if tt.name != "unknown machine is a stopped container" {
-				f.machineErr = errors.New("machinectl: D-Bus connection failed")
-			} else {
+			if tt.wantText == "not running" {
 				f.machineErr = errors.New("exit status 1")
+			} else {
+				f.machineErr = errors.New("machinectl: D-Bus connection failed")
 			}
 			report := f.run()
 			c := checkByID(t, report, "host.container")
@@ -635,6 +644,9 @@ func TestDoctorMachineQueryError(t *testing.T) {
 				if got.Fix == "" {
 					t.Errorf("%s is skip without a fix", id)
 				}
+			}
+			if len(f.proxyCalls) != 0 {
+				t.Errorf("asked about %v while the machine query failed", f.proxyCalls)
 			}
 			// Every check that did not pass names a fix, the skipped ones included.
 			for _, got := range report.Checks {
@@ -652,6 +664,7 @@ func TestDoctorAsksOnlyEnabledProxies(t *testing.T) {
 		mutate            func(*fixture)
 		want              Status
 		wantText, wantFix string
+		wantFixExact      string
 		wantCalls         string
 	}{
 		{name: "notification only", mutate: func(f *fixture) { f.notify = true }, want: Pass, wantCalls: ProxyNotify},
@@ -663,7 +676,7 @@ func TestDoctorAsksOnlyEnabledProxies(t *testing.T) {
 		{name: "a stopped proxy warns with stop then start", mutate: func(f *fixture) {
 			f.broker = true
 			f.proxy[ProxyBroker] = proxyAnswer{state: ProxyStopped, detail: "PID file is stale"}
-		}, want: Warn, wantText: "not running", wantFix: "intuneme stop, then intuneme start", wantCalls: ProxyBroker},
+		}, want: Warn, wantText: "not running", wantFixExact: "intuneme stop, then intuneme start", wantCalls: ProxyBroker},
 		{name: "an unknown proxy warns", mutate: func(f *fixture) {
 			f.broker = true
 			f.proxy[ProxyBroker] = proxyAnswer{state: ProxyUnknown, detail: "no session bus"}
@@ -676,7 +689,11 @@ func TestDoctorAsksOnlyEnabledProxies(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(f)
 			}
-			assertCheck(t, checkByID(t, f.run(), "host.proxies"), tt.want, tt.wantText, tt.wantFix)
+			c := checkByID(t, f.run(), "host.proxies")
+			assertCheck(t, c, tt.want, tt.wantText, tt.wantFix)
+			if tt.wantFixExact != "" && c.Fix != tt.wantFixExact {
+				t.Fatalf("fix = %q, want exactly %q", c.Fix, tt.wantFixExact)
+			}
 			if got := strings.Join(f.proxyCalls, ","); got != tt.wantCalls {
 				t.Fatalf("asked about %q, want %q", got, tt.wantCalls)
 			}

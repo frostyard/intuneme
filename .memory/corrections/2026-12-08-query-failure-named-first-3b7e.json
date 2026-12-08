@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "A failed or stopped machine query wins over 'no proxy is enabled': host.proxies and host.udev both skip naming that query failure with a non-empty fix, and no proxy is asked, because otherwise the no-enabled reason hides the failed query. A stopped proxy's fix is exactly `intuneme stop, then intuneme start`.",
+  "evidence": "frostyard/intuneme owner correction on d1208-10 at 52f7109e7ffb69a635359ba520c57f65770783c4 before independent review, plan docs/plans/0001-doctor.md row P1-S1a2; exercised by TestDoctorMachineQueryError/unknown_machine_with_no_proxies_enabled and /a_failed_query_with_no_proxies_enabled, and TestDoctorAsksOnlyEnabledProxies/a_stopped_proxy_warns_with_stop_then_start",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

@@ -493,17 +493,22 @@ func (e *evaluator) unsafeHelperProblem(path string) string {
 func (e *evaluator) checkHelpers() {
 	const id = "host.helpers"
 	var failParts, warnParts []string
-	filesOK := true
-	for _, path := range []string{helperPath, machineHelperPath, helperConfigPath} {
+	for _, path := range []string{helperPath, machineHelperPath} {
 		if problem := e.unsafeHelperProblem(path); problem != "" {
 			failParts = append(failParts, problem)
-			filesOK = false
 		}
 	}
 	// LoadConfig opens the path again, so it runs only after the stat above
-	// called it a regular file: opening a FIFO or a device would block.
+	// called the config a regular file: opening a FIFO or a device would block.
+	// The config's own safety gates the load; a problem with either executable
+	// must not hide an independent parse error or mismatch.
+	configSafe := true
+	if problem := e.unsafeHelperProblem(helperConfigPath); problem != "" {
+		failParts = append(failParts, problem)
+		configSafe = false
+	}
 	mismatched := false
-	if filesOK {
+	if configSafe {
 		helperCfg, err := nshelper.LoadConfig(helperConfigPath)
 		if err != nil {
 			failParts = append(failParts, fmt.Sprintf("helper config %s does not load: %v", helperConfigPath, err))
@@ -631,12 +636,12 @@ func (e *evaluator) checkProxies() {
 	if e.cfg.ScreencastProxy {
 		names = append(names, ProxyScreencast)
 	}
-	if len(names) == 0 {
-		e.add(id, Skip, "no proxy is enabled", "enable one with `intuneme config broker-proxy enable`")
-		return
-	}
 	if !e.containerUp {
 		e.add(id, Skip, "skipped: "+e.containerDown, "intuneme start")
+		return
+	}
+	if len(names) == 0 {
+		e.add(id, Skip, "no proxy is enabled", "enable one with `intuneme config broker-proxy enable`")
 		return
 	}
 	if e.opts.ProxyStatus == nil {
