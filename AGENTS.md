@@ -176,6 +176,12 @@ decision rationale rather than user-facing guides.
   runs, so one fix round with its tests and 1 record per blocking point
   still fits under 1,500. An order test lists the expected IDs written
   out, and a read-failure test keeps the file in place.
+  A check's fix is an action that can change the condition it reports.
+  A rule in a directory its package closes to normal users
+  (`/etc/sudoers.d` `0750 root:root`, `/etc/polkit-1/rules.d`
+  `0750 root:polkitd` on Debian and Ubuntu) is reported as unchecked by
+  this user, never as a warning that `intuneme start` would clear; check
+  the real permissions on a standard host before planning such a state.
 
 ## Container privilege policy
 
