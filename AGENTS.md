@@ -172,6 +172,10 @@ decision rationale rather than user-facing guides.
   `git ls-remote`, and a clause that keeps an API's behavior names the exact
   condition kept (for example a failed read after a successful stat), not
   a broader one the API does not have.
+  A step whose estimate passes 1,200 gate-counted lines is split before it
+  runs, so one fix round with its tests and 1 record per blocking point
+  still fits under 1,500. An order test lists the expected IDs written
+  out, and a read-failure test keeps the file in place.
 
 ## Container privilege policy
 

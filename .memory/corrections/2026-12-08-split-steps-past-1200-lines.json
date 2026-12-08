@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "P1-S1a was sized at about 1,423 lines and landed at 1,466 with records, leaving 34 lines for a review round that needed 6 test fixes and 6 records; a step estimated past 1,200 lines is split before it runs. The round's gaps (a read-failure test that removes the file, error texts, the leftover message, IDs written out in the order test, combined helper conditions, skip reasons and fixes) are named in the split steps.",
+  "evidence": "frostyard/intuneme branch feat/doctor-host-report at 883c67f37e19b4dd7083caf9da6e0dbf300f71e5, initial review Not ready with 6 blocking points",
+  "promoted_to": "AGENTS.md"
+}
