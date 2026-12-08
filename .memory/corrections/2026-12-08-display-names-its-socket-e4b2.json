@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "The display test pins each variable to its own socket name: DISPLAY :1 fails with only X0 and passes with X1, WAYLAND_DISPLAY wayland-1 fails with only wayland-0 and passes with wayland-1, and both variables unset fails even with X0 and wayland-0 present, so a hard-coded X0 or wayland-0 or a default fallback is caught.",
+  "evidence": "frostyard/intuneme round-1 review of P1-S1a at a29797bb1ecbd70376d0f7399783f07342d4a74a, plan docs/plans/0001-doctor.md row P1-S1a; exercised by TestDoctorDisplayIsReal/both_variables_unset_with_X0_and_wayland-0_present, /DISPLAY_:1_with_only_X0, /DISPLAY_:1_with_its_own_X1, /WAYLAND_DISPLAY_wayland-1_with_only_wayland-0 and /WAYLAND_DISPLAY_wayland-1_with_wayland-1",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

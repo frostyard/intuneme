@@ -1,9 +1,11 @@
 package doctor
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -64,31 +66,44 @@ func (failingFile) Stat() (os.FileInfo, error) {
 	return fakeInfo{name: "config.toml", mode: 0o644}, nil
 }
 
+// memoryFile is an opened descriptor whose bytes differ from the path's: the
+// doctor must decode what it read, never the path again.
+type memoryFile struct{ r io.Reader }
+
+func (f memoryFile) Read(p []byte) (int, error) { return f.r.Read(p) }
+func (memoryFile) Close() error                 { return nil }
+func (memoryFile) Stat() (os.FileInfo, error) {
+	return fakeInfo{name: "config.toml", mode: 0o644}, nil
+}
+
 // fixture builds one inert host tree: temporary directories, fake stat results
 // for the sockets and a recording runner.
 type fixture struct {
-	t           *testing.T
-	base, root  string
-	home, rtdir string
-	uid         int
-	machine     string
-	cfgState    string // "file" (default), "absent" or "dir"
-	cfgBody     string
-	openErrs    map[string]error
-	readErr     error
-	rootfsState string // "dir" (default), "absent" or "file"
-	nspawn      bool
-	machinectl  bool
-	imageTool   bool
-	waylandEnv  string
-	waylandSock bool
-	display     string
-	x11Sock     bool
-	audioSock   bool
-	pulseSock   bool
-	noRuntime   bool
-	overrides   map[string]os.FileInfo
-	runner      *testRunner
+	t              *testing.T
+	base, root     string
+	home, rtdir    string
+	uid            int
+	machine        string
+	cfgState       string // "file" (default), "absent" or "dir"
+	cfgBody        string
+	openErrs       map[string]error
+	openData       []byte // the opened handle's bytes, when they differ from the file
+	readErr        error
+	rootfsState    string // "dir" (default), "absent" or "file"
+	nspawn         bool
+	machinectl     bool
+	imageTool      bool
+	waylandEnv     string
+	waylandSock    bool
+	defaultWayland bool // wayland-0 exists while WAYLAND_DISPLAY is unset
+	display        string
+	x11Sock        bool
+	x11Sockets     []string // overrides the default X0 name
+	audioSock      bool
+	pulseSock      bool
+	noRuntime      bool
+	overrides      map[string]os.FileInfo
+	runner         *testRunner
 }
 
 func must(t *testing.T, err error) {
@@ -157,8 +172,15 @@ func (f *fixture) apply() Options {
 	if f.waylandSock && f.waylandEnv != "" {
 		sock(filepath.Join(f.rtdir, f.waylandEnv))
 	}
-	if f.x11Sock {
-		sock(filepath.Join(f.x11Dir(), "X0"))
+	if f.defaultWayland {
+		sock(filepath.Join(f.rtdir, "wayland-0"))
+	}
+	x11Sockets := f.x11Sockets
+	if len(x11Sockets) == 0 && f.x11Sock {
+		x11Sockets = []string{"X0"}
+	}
+	for _, name := range x11Sockets {
+		sock(filepath.Join(f.x11Dir(), name))
 	}
 	if f.audioSock {
 		sock(filepath.Join(f.rtdir, "pipewire-0"))
@@ -188,6 +210,9 @@ func (f *fixture) apply() Options {
 		Open: func(path string) (File, error) {
 			if err, ok := f.openErrs[path]; ok {
 				return nil, err
+			}
+			if f.openData != nil && path == f.configPath() {
+				return memoryFile{r: bytes.NewReader(f.openData)}, nil
 			}
 			if f.readErr != nil && path == f.configPath() {
 				return failingFile{err: f.readErr}, nil
@@ -273,6 +298,21 @@ func TestDoctorDisplayIsReal(t *testing.T) {
 		}, want: Fail},
 		{name: "wayland socket", want: Pass},
 		{name: "X socket for a local DISPLAY", mutate: func(f *fixture) { f.waylandEnv, f.waylandSock, f.display, f.x11Sock = "", false, ":0", true }, want: Pass},
+		{name: "both variables unset with X0 and wayland-0 present", mutate: func(f *fixture) {
+			f.waylandEnv, f.waylandSock, f.defaultWayland, f.display, f.x11Sock = "", false, true, "", true
+		}, want: Fail},
+		{name: "DISPLAY :1 with only X0", mutate: func(f *fixture) {
+			f.waylandEnv, f.waylandSock, f.display, f.x11Sock = "", false, ":1", true
+		}, want: Fail},
+		{name: "DISPLAY :1 with its own X1", mutate: func(f *fixture) {
+			f.waylandEnv, f.waylandSock, f.display, f.x11Sockets = "", false, ":1", []string{"X1"}
+		}, want: Pass},
+		{name: "WAYLAND_DISPLAY wayland-1 with only wayland-0", mutate: func(f *fixture) {
+			f.waylandEnv, f.waylandSock, f.defaultWayland = "wayland-1", false, true
+		}, want: Fail},
+		{name: "WAYLAND_DISPLAY wayland-1 with wayland-1", mutate: func(f *fixture) {
+			f.waylandEnv = "wayland-1"
+		}, want: Pass},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -295,6 +335,7 @@ func TestDoctorConfigStates(t *testing.T) {
 		wantText, wantFix string
 		wantLeftover      bool
 		noLeftover        bool
+		wantHandleRootfs  bool
 	}{
 		{name: "a leftover rootfs warns and names it", mutate: func(f *fixture) { f.cfgState = "absent" }, want: Warn, wantText: "leftover rootfs", wantFix: "intuneme init", wantLeftover: true},
 		{name: "no config and no rootfs is not initialized", mutate: func(f *fixture) { f.cfgState, f.rootfsState = "absent", "absent" }, want: Warn, wantText: "not initialized", wantFix: "intuneme init", noLeftover: true},
@@ -310,6 +351,16 @@ func TestDoctorConfigStates(t *testing.T) {
 			f.readErr = errors.New("read failed")
 		}, want: Fail, wantText: "read failed"},
 		{name: "a valid config without a rootfs warns", mutate: func(f *fixture) { f.rootfsState = "absent" }, want: Warn, wantText: "missing", wantFix: "intuneme init"},
+		{name: "the opened handle's bytes are decoded, not the path", mutate: func(f *fixture) {
+			// The file on disk would fail validation; the handle read names an
+			// existing rootfs, so a decode of the handle passes and a second
+			// load by path cannot.
+			other := filepath.Join(f.base, "other", "rootfs")
+			mkdir(f.t, other)
+			f.cfgBody = "rootfs_path = \"/\"\n"
+			f.openData = []byte(fmt.Sprintf("machine_name = %q\nrootfs_path = %q\nhost_uid = %d\nhost_user = %q\n",
+				f.machine, other, f.uid, "tester"))
+		}, want: Pass, wantHandleRootfs: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -323,6 +374,15 @@ func TestDoctorConfigStates(t *testing.T) {
 			}
 			if tt.noLeftover && strings.Contains(c.Message, "leftover rootfs") {
 				t.Errorf("message %q names a leftover rootfs when none exists", c.Message)
+			}
+			if tt.wantHandleRootfs {
+				other := filepath.Join(f.base, "other", "rootfs")
+				if c.Status != Pass || !strings.Contains(c.Message, other) {
+					t.Errorf("host.config = %s (%q), want pass naming the handle's rootfs %s", c.Status, c.Message, other)
+				}
+				if strings.Contains(c.Message, f.rootfsPath()) {
+					t.Errorf("message %q reads the path's rootfs, not the handle's", c.Message)
+				}
 			}
 			if tt.name == "a valid config whose read fails keeps it and never passes" {
 				// A second read by path would succeed, since the file is valid

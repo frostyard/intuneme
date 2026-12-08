@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "A config test must let the opened handle's bytes differ from the path's: the handle names a different existing rootfs and the file on disk holds rootfs_path = \"/\", so host.config can pass only by decoding what it read from the descriptor, and config.Load by path cannot pass.",
+  "evidence": "frostyard/intuneme round-1 review of P1-S1a at a29797bb1ecbd70376d0f7399783f07342d4a74a, plan docs/plans/0001-doctor.md row P1-S1a; exercised by TestDoctorConfigStates/the_opened_handle's_bytes_are_decoded,_not_the_path, which fails when config.Decode(e.opts.Root, data) is replaced with config.Load(e.opts.Root)",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}
