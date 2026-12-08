@@ -97,6 +97,24 @@ func checkoutCredentialProblems(wf workflowFile) []string {
 	return problems
 }
 
+// jobConcurrencyProblems names every job that sets a concurrency group of its
+// own, in shorthand or mapping form. A job-level group is evaluated before the
+// deploy job reaches the github-pages environment gate, so a run from another
+// ref could cancel running work (cancel-in-progress true) or displace a pending
+// job (GitHub keeps 1 pending job per group and cancels the previous one, even
+// with cancel-in-progress false). The workflow-level group is the only safe
+// isolation point, so the Pages jobs must leave concurrency unset.
+func jobConcurrencyProblems(wf workflowFile) []string {
+	var problems []string
+	for name, job := range wf.Jobs {
+		if !job.Concurrency.IsZero() {
+			problems = append(problems, fmt.Sprintf("%s job sets its own concurrency; leave concurrency to the workflow-level group so another ref cannot cancel or displace production work", name))
+		}
+	}
+	slices.Sort(problems)
+	return problems
+}
+
 // runStepIndex returns the index of the first step whose `run` command is
 // exactly command, or -1.
 func runStepIndex(job workflowJob, command string) int {
@@ -172,6 +190,13 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 	}
 	if len(wf.Jobs) != 2 {
 		t.Errorf("docs workflow has %d jobs, want exactly build and deploy", len(wf.Jobs))
+	}
+
+	// Neither job may carry a concurrency group: a job-level group is evaluated
+	// before the deploy job reaches the github-pages environment gate, so
+	// another ref's run could cancel running work or displace a pending job.
+	for _, problem := range jobConcurrencyProblems(wf) {
+		t.Error(problem)
 	}
 
 	// The build job may read the repository and nothing else.
@@ -338,6 +363,44 @@ func TestDocsWorkflowConcurrencyIsolatesManualRuns(t *testing.T) {
 	}
 	if !strings.Contains(group, "github.run_id") {
 		t.Errorf("concurrency group %q must give every non-push run a group of its own", group)
+	}
+}
+
+// TestDocsWorkflowRefusesJobLevelConcurrency pins that both Pages jobs leave
+// concurrency to the workflow-level group. A job-level group is evaluated
+// before the deploy job's github-pages environment gate, so a run from another
+// ref could cancel an active production deployment (cancel-in-progress true) or
+// displace a pending one (GitHub keeps 1 pending job per group and cancels the
+// previous one, even with cancel-in-progress false). The guard accepts no form:
+// a shorthand scalar and a mapping are both refused.
+func TestDocsWorkflowRefusesJobLevelConcurrency(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "build shorthand",
+			src:  "jobs:\n  build:\n    concurrency: pages\n",
+			want: "build job sets its own concurrency",
+		},
+		{
+			name: "deploy mapping",
+			src:  "jobs:\n  deploy:\n    concurrency:\n      group: pages\n      cancel-in-progress: true\n",
+			want: "deploy job sets its own concurrency",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var wf workflowFile
+			if err := yaml.Unmarshal([]byte(tc.src), &wf); err != nil {
+				t.Fatalf("parse fixture: %v", err)
+			}
+			problems := jobConcurrencyProblems(wf)
+			if len(problems) != 1 || !strings.Contains(problems[0], tc.want) {
+				t.Fatalf("job concurrency check = %v, want 1 problem containing %q", problems, tc.want)
+			}
+		})
 	}
 }
 
