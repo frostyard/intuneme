@@ -1,7 +1,7 @@
 {
   "date": "2026-12-08",
   "scope": "docs/plans/0001-doctor.md host.helpers and host.polkit",
-  "correction": "Belief: a sudoers rule the user may not stat is a rare condition, reported as warn with the fix intuneme start. Reality: /etc/sudoers.d is 0750 root:root (Debian and Ubuntu sudo packages) and /etc/polkit-1/rules.d is 0750 root:polkitd, so a normal user gets EACCES on every standard host, and intuneme start cannot change that: every run would show a warning no fix clears. An unreadable rule is now reported as unchecked: host.helpers passes with a note when nothing else is wrong, and host.polkit's skip names a read-only check the user can run.",
+  "correction": "Belief: a sudoers rule the user may not stat is a rare condition, reported as warn with the fix intuneme start. Reality: /etc/sudoers.d is 0750 root:root (Debian and Ubuntu sudo packages) and /etc/polkit-1/rules.d is 0750 root:polkitd, so a normal user gets EACCES on every standard host, and intuneme start cannot change that: every run would show a warning no fix clears. An unreadable rule is now reported as unchecked: skip, with a labeled manual check as its fix.",
   "evidence": "Independent review of P1-S1a2 (frostyard/intuneme#339) at 56dea175, non-blocking note; stat on Ubuntu 26.04.1 as uid 983: /etc/sudoers.d drwxr-x--- root:root (Permission denied on a file in it), /etc/polkit-1/rules.d drwxr-x--- root:polkitd. internal/doctor/doctor.go at 203ecac reports the EACCES rule as Warn with fix intuneme start.",
   "promoted_to": "AGENTS.md"
 }
