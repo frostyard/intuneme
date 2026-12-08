@@ -554,6 +554,7 @@ func TestDoctorHelpersStates(t *testing.T) {
 		mutate                      func(*fixture)
 		want                        Status
 		wantText, wantFix, alsoText string
+		mismatchFixExact            bool
 	}{
 		{name: "unreadable rule is not a failure", mutate: func(f *fixture) { f.ruleState = "eacces" }, want: Warn, wantText: "could not be read"},
 		{name: "absent rule fails", mutate: func(f *fixture) { f.ruleState = "absent" }, want: Fail, wantText: "missing"},
@@ -575,9 +576,9 @@ func TestDoctorHelpersStates(t *testing.T) {
 		{name: "helper not owned by root fails", mutate: func(f *fixture) { f.helperUID = uint32(f.uid) + 1000 }, want: Fail, wantText: "not root"},
 		{name: "group-writable helper fails", mutate: func(f *fixture) { f.helperMode = 0o775 }, want: Fail, wantText: "group- or world-writable"},
 		{name: "world-writable helper fails", mutate: func(f *fixture) { f.helperMode = 0o757 }, want: Fail, wantText: "group- or world-writable"},
-		{name: "another machine warns and names it", mutate: func(f *fixture) { f.helperMachine = "othermachine" }, want: Warn, wantText: "othermachine", wantFix: "--root"},
-		{name: "another rootfs warns and names it", mutate: func(f *fixture) { f.helperRootfs = filepath.Join(f.base, "other", "rootfs") }, want: Warn},
-		{name: "another UID warns and names it", mutate: func(f *fixture) { f.helperCfgUID = uint32(f.uid) + 1 }, want: Warn},
+		{name: "another machine warns and names it", mutate: func(f *fixture) { f.helperMachine = "othermachine" }, want: Warn, wantText: "othermachine", mismatchFixExact: true},
+		{name: "another rootfs warns and names it", mutate: func(f *fixture) { f.helperRootfs = filepath.Join(f.base, "other", "rootfs") }, want: Warn, mismatchFixExact: true},
+		{name: "another UID warns and names it", mutate: func(f *fixture) { f.helperCfgUID = uint32(f.uid) + 1 }, want: Warn, mismatchFixExact: true},
 		{name: "a mismatch never hides an unreadable rule", mutate: func(f *fixture) { f.helperMachine, f.ruleState = "othermachine", "eacces" }, want: Warn, wantText: "othermachine", alsoText: "could not be read"},
 		{name: "an absent rule never hides another root's config", mutate: func(f *fixture) {
 			f.helperMachine, f.ruleState = "othermachine", "absent"
@@ -597,6 +598,11 @@ func TestDoctorHelpersStates(t *testing.T) {
 			assertCheck(t, c, tt.want, tt.wantText, tt.wantFix)
 			if tt.alsoText != "" && !strings.Contains(c.Message, tt.alsoText) {
 				t.Errorf("message %q does not also name %q", c.Message, tt.alsoText)
+			}
+			if tt.mismatchFixExact {
+				if got, want := c.Fix, "intuneme start --root "+f.root; got != want {
+					t.Fatalf("fix = %q, want exactly %q", got, want)
+				}
 			}
 			if tt.name == "another rootfs warns and names it" && !strings.Contains(c.Message, f.helperRootfs) {
 				t.Errorf("message %q does not name %q", c.Message, f.helperRootfs)
@@ -867,8 +873,8 @@ func TestDoctorRunsOnlyReadCommands(t *testing.T) {
 	f.broker, f.notify, f.screencast = true, true, true
 	report := f.run()
 	for _, c := range report.Checks {
-		if c.Status == Fail {
-			t.Fatalf("fixture failed: %+v", report.Checks)
+		if c.Status != Pass {
+			t.Fatalf("fixture did not reach a pass: %+v", report.Checks)
 		}
 	}
 	queried := false
