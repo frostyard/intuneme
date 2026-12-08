@@ -1,12 +1,22 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
 )
+
+// docsConcurrencyGroup is the Deploy docs concurrency policy. Only a push run
+// (which the workflow's push trigger restricts to main) enters the shared
+// production group, so production runs still serialize; every manual run gets a
+// group of its own from its run id. No ref text enters the group on purpose:
+// GitHub compares concurrency group names case-insensitively and ignores case
+// when comparing strings in expressions, so a group built from github.ref would
+// fold a ref named Main onto refs/heads/main.
+const docsConcurrencyGroup = "pages-${{ github.event_name == 'push' && 'production' || github.run_id }}"
 
 // needsJobs decodes a job's `needs:` value, which may be a single job name or
 // a list.
@@ -44,6 +54,47 @@ func nodeIsTrue(t *testing.T, node yaml.Node) bool {
 // only free-of-filters form of `workflow_dispatch:`.
 func nodeIsNull(node yaml.Node) bool {
 	return node.Kind == yaml.ScalarNode && node.Tag == "!!null"
+}
+
+// checkoutActionPrefix matches an actions/checkout reference. GitHub resolves
+// action references case-insensitively, so `Actions/Checkout@<sha>` names the
+// same action as `actions/checkout@<sha>`; the credential rule below must see
+// both spellings.
+const checkoutActionPrefix = "actions/checkout@"
+
+// checkoutStepIndex returns the index of the first checkout step, whatever its
+// case, or -1.
+func checkoutStepIndex(job workflowJob) int {
+	for i, step := range job.Steps {
+		if isCheckoutUse(step.Uses) {
+			return i
+		}
+	}
+	return -1
+}
+
+// isCheckoutUse reports whether a `uses:` reference names actions/checkout,
+// ignoring case, as GitHub does.
+func isCheckoutUse(uses string) bool {
+	return strings.HasPrefix(strings.ToLower(uses), checkoutActionPrefix)
+}
+
+// checkoutCredentialProblems names every checkout step that does not drop the
+// persisted credentials. The list is sorted so failure output is stable.
+func checkoutCredentialProblems(wf workflowFile) []string {
+	var problems []string
+	for name, job := range wf.Jobs {
+		for i, step := range job.Steps {
+			if !isCheckoutUse(step.Uses) {
+				continue
+			}
+			if got := step.With["persist-credentials"]; got != "false" {
+				problems = append(problems, fmt.Sprintf("%s job step %d checkout persist-credentials = %q, want false", name, i, got))
+			}
+		}
+	}
+	slices.Sort(problems)
+	return problems
 }
 
 // runStepIndex returns the index of the first step whose `run` command is
@@ -104,8 +155,8 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 	} else if !nodeIsNull(wf.On.WorkflowDispatch) {
 		t.Errorf("workflow_dispatch is configured; unrestricted manual dispatch is required")
 	}
-	if wf.Concurrency.Group != "pages" {
-		t.Errorf("concurrency group = %q, want pages", wf.Concurrency.Group)
+	if wf.Concurrency.Group != docsConcurrencyGroup {
+		t.Errorf("concurrency group = %q, want %q", wf.Concurrency.Group, docsConcurrencyGroup)
 	}
 	if v := wf.Concurrency.CancelInProgress.Value; v != "true" {
 		t.Errorf("cancel-in-progress = %q, want true", v)
@@ -195,10 +246,13 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 	if gendocs > mkdocs {
 		t.Errorf("make gendocs runs at step %d, after mkdocs build at step %d; the generated CLI reference must exist before MkDocs renders the site", gendocs, mkdocs)
 	}
-	for _, prior := range []string{"actions/checkout@", "actions/setup-go@", "actions/setup-python@"} {
+	for _, prior := range []string{"actions/setup-go@", "actions/setup-python@"} {
 		if i := stepIndex(build, prior); i < 0 || i > upload {
 			t.Errorf("%s must run in the build job before the upload", strings.TrimSuffix(prior, "@"))
 		}
+	}
+	if i := checkoutStepIndex(build); i < 0 || i > upload {
+		t.Error("actions/checkout must run in the build job before the upload")
 	}
 
 	// The deploy job runs only after the build job succeeded, because `needs`
@@ -241,16 +295,82 @@ func TestDocsWorkflowSeparatesPagesBuildFromDeploy(t *testing.T) {
 	}
 
 	// Every checkout in the workflow must drop the persisted credentials, so
-	// later steps in the read-only job cannot reuse the job's token.
-	for name, job := range wf.Jobs {
-		for i, step := range job.Steps {
-			if !strings.HasPrefix(step.Uses, "actions/checkout@") {
-				continue
-			}
-			if got := step.With["persist-credentials"]; got != "false" {
-				t.Errorf("%s job step %d checkout persist-credentials = %q, want false", name, i, got)
-			}
+	// later steps in the read-only job cannot reuse the job's token. The step is
+	// recognised whatever the case of its action reference.
+	for _, problem := range checkoutCredentialProblems(wf) {
+		t.Error(problem)
+	}
+}
+
+// TestDocsWorkflowConcurrencyIsolatesManualRuns pins the case-safe concurrency
+// policy. A workflow_dispatch run takes no part in the production group, so a
+// manual run from any ref, main included, can neither cancel an active
+// production run nor displace a pending one. The shared production group is
+// safe only because the push trigger is main-only; the test refuses any ref
+// text in the group, which is an explicit proof that a case-only difference
+// such as refs/heads/Main cannot alias refs/heads/main through the group name.
+func TestDocsWorkflowConcurrencyIsolatesManualRuns(t *testing.T) {
+	wf := readWorkflow(t, ".github/workflows/docs.yml")
+	group := wf.Concurrency.Group
+	if group != docsConcurrencyGroup {
+		t.Fatalf("concurrency group = %q, want %q", group, docsConcurrencyGroup)
+	}
+
+	// The production group may only hold push runs because every push run is a
+	// main run. Any other push branch would let a non-main run share it.
+	if !slices.Equal(wf.On.Push.Branches, []string{"main"}) {
+		t.Errorf("push branches = %v; the shared production group relies on the push trigger being main-only", wf.On.Push.Branches)
+	}
+
+	// Explicit no-collision proof: the group reads no ref at all. A ref in the
+	// group, or a main check by string comparison, would be case-insensitive on
+	// GitHub's side and fold a ref named Main onto main.
+	for _, ref := range []string{"github.ref", "github.head_ref", "ref_name"} {
+		if strings.Contains(group, ref) {
+			t.Errorf("concurrency group %q reads %q; a case-only ref difference could alias the production group", group, ref)
 		}
+	}
+
+	// The production arm is a constant, so push runs share it and still
+	// serialize; the manual arm is run-unique, so no run can displace another.
+	if !strings.Contains(group, "github.event_name == 'push'") || !strings.Contains(group, "&& 'production' ||") {
+		t.Errorf("concurrency group %q must key the shared production group on the push event only", group)
+	}
+	if !strings.Contains(group, "github.run_id") {
+		t.Errorf("concurrency group %q must give every non-push run a group of its own", group)
+	}
+}
+
+// TestDocsWorkflowRefusesMixedCaseCheckoutWithoutCredentialCleanup pins the
+// credential rule against a mixed-case action reference. GitHub resolves
+// action references case-insensitively, so `Actions/Checkout@<sha>` runs the
+// same checkout; a missing `persist-credentials: false` must fail the
+// credential assertion itself, whatever the spelling. The fixture is parsed
+// through the same decoder as the real workflow, and the positive control shows
+// the fixture otherwise satisfies the rule.
+func TestDocsWorkflowRefusesMixedCaseCheckoutWithoutCredentialCleanup(t *testing.T) {
+	const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+	for _, uses := range []string{"Actions/Checkout@" + sha, "ACTIONS/CHECKOUT@" + sha} {
+		t.Run(uses, func(t *testing.T) {
+			fixture := func(stepExtra string) workflowFile {
+				src := "jobs:\n  build:\n    steps:\n      - uses: " + uses + "\n" + stepExtra
+				var wf workflowFile
+				if err := yaml.Unmarshal([]byte(src), &wf); err != nil {
+					t.Fatalf("parse fixture: %v", err)
+				}
+				return wf
+			}
+
+			want := `build job step 0 checkout persist-credentials = "", want false`
+			if got := checkoutCredentialProblems(fixture("")); !slices.Equal(got, []string{want}) {
+				t.Fatalf("credential check = %v, want [%s]", got, want)
+			}
+
+			cleanup := "        with:\n          persist-credentials: false\n"
+			if got := checkoutCredentialProblems(fixture(cleanup)); len(got) != 0 {
+				t.Errorf("credential check = %v with persist-credentials: false, want none", got)
+			}
+		})
 	}
 }
 

@@ -20,8 +20,33 @@
 #
 # Deploys come from pushes to main (restricted to the paths below) and from
 # manual dispatch. The `github-pages` environment also restricts deployment
-# branches to main, so a manual dispatch from any other branch cannot publish;
-# re-dispatch the workflow from main instead.
+# branches to the exact branch name main (its only custom deployment branch
+# policy), so a manual dispatch from any other branch builds and then fails at
+# the environment gate without publishing; re-dispatch from main instead.
+#
+# Concurrency isolates manual runs from production. Only a push run may enter
+# the shared production group, and the push trigger above already restricts a
+# push run to main, so those runs still serialize and a newer push still
+# cancels an older one. Every manual run takes a group of its own from its run
+# id, so a workflow_dispatch from any ref, main included, can neither cancel an
+# active production run nor displace a pending one.
+#
+# The group deliberately holds no ref text. GitHub compares concurrency group
+# names case-insensitively (prod and Prod are one group) and ignores case when
+# comparing strings in expressions, so a group built from github.ref would
+# fold refs/heads/Main onto refs/heads/main, and a guard such as
+# github.ref == 'refs/heads/main' would also match refs/heads/Main. Keying the
+# production group on the event name instead avoids both, because the event
+# name comes from GitHub, not from a ref.
+#
+# The deploy job gets no concurrency group of its own: GitHub keeps one running
+# and one pending job per group and cancels the previous pending job, so a
+# shared job group would let a manual run's deploy job displace a pending
+# production deploy. The cost of the workflow-level policy is that a manual run
+# no longer serializes with a push run or with another manual run, so two
+# production deploys can overlap and Pages can briefly serve the older commit
+# until the newer deployment lands. Within a run, `needs: build` still orders
+# build before deploy.
 name: Deploy docs
 
 on:
@@ -38,7 +63,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'push' && 'production' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
