@@ -35,7 +35,11 @@ type workflowJob struct {
 	Permissions     map[string]string   `yaml:"permissions"`
 	Environment     workflowEnvironment `yaml:"environment"`
 	ContinueOnError yaml.Node           `yaml:"continue-on-error"`
-	Steps           []workflowStep      `yaml:"steps"`
+	// Concurrency is decoded only so a contract test can prove a job leaves
+	// concurrency to the workflow-level group. Any non-zero node is refused,
+	// in shorthand (`concurrency: pages`) and mapping form alike.
+	Concurrency yaml.Node      `yaml:"concurrency"`
+	Steps       []workflowStep `yaml:"steps"`
 }
 
 // workflowPush holds the known push filters; Extra collects any other filter

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "ci",
+  "correction": "Refuse job-level concurrency on both Pages jobs; only the workflow-level group may isolate runs, because a job group is evaluated before the github-pages environment gate and another ref could cancel running work or displace a pending job",
+  "evidence": "frostyard/intuneme#324, independent review of head e8f7922171f4208e4e8b32dfe3eecd2d580ba7ac",
+  "promoted_to": "docs_workflow_contract_test.go"
+}
