@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "A stop condition that asks for skip reasons also asks for a non-empty fix on every check that did not pass, skips included, in each scenario it names (before init, an unknown machine, a failed machine query); naming the fix for one check only leaves the others untested.",
+  "evidence": "frostyard/intuneme PR #337, repository owner review round 1 of head e175c7988c2b179267741dad3c4fc3fabf16e260",
+  "promoted_to": "docs/plans/0001-doctor.md"
+}
