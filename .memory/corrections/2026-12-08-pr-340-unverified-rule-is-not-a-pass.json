@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md P1-S1c",
+  "correction": "Making host.helpers pass when the only condition is an unreadable sudoers rule gave JSON clients and the summary a pass for a required rule nobody verified; ADR-0006 decision 2 makes a missing precondition skip and a failed query never a pass. The unreadable-only case is skip, independently detected problems keep their status, ENOENT stays fail, and tests pin the JSON and the summary.",
+  "evidence": "Owner review of frostyard/intuneme#340 at cca6561822b949719a7ca058bb5e4f9ff8d43940: Not ready, 2 blockers at docs/plans/0001-doctor.md:42.",
+  "promoted_to": "AGENTS.md"
+}

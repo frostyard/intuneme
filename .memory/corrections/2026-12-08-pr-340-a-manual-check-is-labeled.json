@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md P1-S1c",
+  "correction": "A fix of sudo test -f cannot change a rule's readability, so it broke the plan's own rule that every fix changes its condition. A skip's fix may be a manual check labeled as one (verify by hand), naming what it does not prove (the file exists; not that sudo or polkit loads it); the AGENTS.md rule now allows exactly that.",
+  "evidence": "Owner review of frostyard/intuneme#340 at cca6561822b949719a7ca058bb5e4f9ff8d43940: Not ready, 2 blockers at docs/plans/0001-doctor.md:42.",
+  "promoted_to": "AGENTS.md"
+}
