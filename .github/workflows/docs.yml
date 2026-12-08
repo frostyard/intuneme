@@ -43,10 +43,16 @@
 # and one pending job per group and cancels the previous pending job, so a
 # shared job group would let a manual run's deploy job displace a pending
 # production deploy. The cost of the workflow-level policy is that a manual run
-# no longer serializes with a push run or with another manual run, so two
-# production deploys can overlap and Pages can briefly serve the older commit
-# until the newer deployment lands. Within a run, `needs: build` still orders
-# build before deploy.
+# no longer serializes with a push run or with another manual run. A manual main
+# deploy can therefore overlap a push deploy, with two visible outcomes: if
+# Pages refuses the newer push deploy while the manual main publish is still
+# active, the push run fails visibly at its deploy job; once the active
+# deployment finishes, re-run that failed deploy job for the newer run when it
+# is still the intended revision. If instead the slower manual main run
+# publishes older docs after a newer push, the older docs stay live until the
+# next deployment; run Pages again from main to recover. Avoid a manual main
+# dispatch while a push Pages run is active, and check the result when both
+# run. Within a run, `needs: build` still orders build before deploy.
 name: Deploy docs
 
 on:
