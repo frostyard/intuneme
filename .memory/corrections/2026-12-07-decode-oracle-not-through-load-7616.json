@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "internal/config",
+  "correction": "A test that compares Decode with Load cannot catch a default or a validation Decode itself lost, because Load calls Decode. Pin Decode directly: machine_name intuneme, the real own UID, the exact USER value, <root>/rootfs, and a validation error for Decode(\"/\", nil).",
+  "evidence": "frostyard/intuneme round-1 review of head f905b1307c2c5f8c0011c59e6271c0b69e688b4e; dropping the UID default, the USER default or the nil-data validation each fails only the direct oracle",
+  "promoted_to": "internal/config/config_test.go"
+}

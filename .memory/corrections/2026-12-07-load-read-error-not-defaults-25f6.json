@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-07",
+  "scope": "internal/config",
+  "correction": "Decode takes the bytes a caller already read, and Load is rewritten on top of it with its exact condition kept: a stat that succeeds followed by a failed read returns that error, never the defaults, and only a failed stat falls back. A Load that reads the path without checking the error hides an unreadable config.toml.",
+  "evidence": "frostyard/intuneme P1-S0 review of the config split, port source db39a728eccf430499e677769e5b96dbbf5b9ea4; TestLoadFailsOnAnExistingConfigItCannotRead fails when the read error is dropped",
+  "promoted_to": "internal/config/config_test.go"
+}

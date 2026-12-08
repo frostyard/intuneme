@@ -160,38 +160,21 @@ func defaultRootfsPath(root string) (string, error) {
 // Load reads <root>/config.toml and fills in the defaults for the keys the file
 // does not set. It checks the resulting rootfs_path, so a value that a
 // destructive command would delete as root stops every command here.
+//
+// Load keeps its exact pre-existing condition: only a failed stat falls back to
+// the defaults, and a stat that succeeds followed by a failed read returns that
+// read error, never the defaults.
 func Load(root string) (*Config, error) {
-	defaultRootfs, err := defaultRootfsPath(root)
-	if err != nil {
-		return nil, err
-	}
-	cfg := &Config{
-		MachineName: "intuneme",
-		RootfsPath:  defaultRootfs,
-		HostUID:     os.Getuid(),
-		HostUser:    os.Getenv("USER"),
-	}
-
 	path := filepath.Join(root, "config.toml")
+	var data []byte
 	if _, err := os.Stat(path); err == nil {
-		// A key the file omits keeps the default set above. An explicit
-		// rootfs_path = "" is not replaced: ValidateRootfsPath refuses it.
-		if _, err := toml.DecodeFile(path, cfg); err != nil {
+		contents, err := os.ReadFile(path)
+		if err != nil {
 			return nil, err
 		}
+		data = contents
 	}
-
-	// The default is checked too, so a bad data root cannot name a rootfs that
-	// the destructive commands would then delete.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, fmt.Errorf("cannot determine home directory to check rootfs_path: %w", err)
-	}
-	if err := ValidateRootfsPath(cfg.RootfsPath, root, home); err != nil {
-		return nil, fmt.Errorf("invalid rootfs_path in config.toml: %w", err)
-	}
-
-	return cfg, nil
+	return Decode(root, data)
 }
 
 func (c *Config) Save(root string) error {
