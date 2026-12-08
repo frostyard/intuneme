@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "Test the leftover-rootfs message from both sides: an absent config with a default rootfs warns and names that path, and an absent config with no rootfs warns not initialized and names no leftover rootfs, so a message that always claims a leftover is caught.",
+  "evidence": "frostyard/intuneme independent review of P1-S1a at 883c67f37e19b4dd7083caf9da6e0dbf300f71e5, plan docs/plans/0001-doctor.md row P1-S1a; exercised by TestDoctorConfigStates/a_leftover_rootfs_warns_and_names_it and TestDoctorConfigStates/no_config_and_no_rootfs_is_not_initialized",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

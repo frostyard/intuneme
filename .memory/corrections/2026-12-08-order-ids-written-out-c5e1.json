@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "The report-order test writes the expected check IDs out as its own literal list, never reading a package-level list, so swapping the order in Run fails it; P1-S1a2 extends the same literal list to the 11 checks.",
+  "evidence": "frostyard/intuneme independent review of P1-S1a at 883c67f37e19b4dd7083caf9da6e0dbf300f71e5, plan docs/plans/0001-doctor.md row P1-S1a; exercised by TestDoctorReportJSON, whose wantIDs slice is host.nspawn, host.image-tool, host.display, host.audio, host.config in that order",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

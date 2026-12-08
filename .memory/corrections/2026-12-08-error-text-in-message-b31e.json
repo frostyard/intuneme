@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor",
+  "correction": "A failing host.config test asserts the underlying error's text in the message, not only the check's prefix: permission denied for the open error, read failed for the read error, toml: for the decode error and the validation error's own wording, so a change that drops the cause is caught.",
+  "evidence": "frostyard/intuneme independent review of P1-S1a at 883c67f37e19b4dd7083caf9da6e0dbf300f71e5, plan docs/plans/0001-doctor.md row P1-S1a; exercised by TestDoctorConfigStates/an_unreadable_config_fails_with_the_open_error, /a_config_that_does_not_decode_fails_with_the_decode_error, /a_config_that_fails_validation_names_the_validation_error and /a_valid_config_whose_read_fails_keeps_it_and_never_passes",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}
