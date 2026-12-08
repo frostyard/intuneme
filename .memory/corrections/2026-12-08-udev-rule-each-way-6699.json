@@ -2,6 +2,6 @@
   "date": "2026-12-08",
   "scope": "internal/doctor",
   "correction": "Test both udev rule files with each one missing alone, both ways round: the YubiKey rule missing while the video rule exists, and the reverse, so one rule's fixture cannot mask the other.",
-  "evidence": "frostyard/intuneme P1-S1a owner review of head db39a728eccf430499e677769e5b96dbbf5b9ea4, plan docs/plans/0001-doctor.md row P1-S1a; TestDoctorHostChecks/udev_YubiKey_rule_missing and /udev_video_rule_missing fail when either fixture is dropped",
+  "evidence": "frostyard/intuneme independent review of P1-S1a at head db39a728eccf430499e677769e5b96dbbf5b9ea4, plan docs/plans/0001-doctor.md row P1-S1a; exercised by TestDoctorHostChecks/udev_YubiKey_rule_missing and /udev_video_rule_missing",
   "promoted_to": "internal/doctor/doctor_test.go"
 }
