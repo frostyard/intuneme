@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor/proxy",
+  "correction": "A proxy's PID file was read as a stopped proxy whenever its PID was not a live match, so a file that could not be read, or that held no positive number, reported the proxy as not running. Now only a genuinely absent file is stopped with \"no PID file\"; any other read error, and content that is not exactly 1 positive number, is unknown with that reason.",
+  "evidence": "frostyard/intuneme port source feat/doctor-command at babb2cf32c783b0672efa03d55c391ed8a7632b6, carried blocking point B9 for P1-S1b; the added test fails on the port source's boolean readPIDFile result.",
+  "promoted_to": "internal/doctor/proxy/status_test.go"
+}

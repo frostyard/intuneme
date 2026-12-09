@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-09",
+  "scope": "internal/doctor/proxy broker state",
+  "correction": "Each bus outcome is asserted through Status on a private test bus, independent of the host session bus: an owner for this root is running with the D-Bus activation detail, no owner is stopped, and an owner for another root is not running. The owner fixture is shared, so the 3 outcomes cannot drift apart.",
+  "evidence": "frostyard/intuneme review round 2 of head 703b010ad5496e009bc270aa134f56d0d4a3d8b4, blocking point B2; the bus name owner for this root was not asserted as running before.",
+  "promoted_to": "internal/doctor/proxy/status_test.go"
+}
