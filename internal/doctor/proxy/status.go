@@ -72,9 +72,10 @@ func brokerState(root string) (doctor.ProxyState, string) {
 			return doctor.ProxyRunning, fmt.Sprintf("PID %d", pid)
 		}
 	}
-	// A PID file that is absent, unreadable or malformed names no candidate,
-	// so the bus lookup answers from real state. Its own reason still shows
-	// when the bus cannot answer either: neither one alone is the state.
+	// A PID file that is absent, unreadable or malformed names no candidate, so
+	// the bus lookup answers from real state: a verified owner is affirmative
+	// evidence, and a damaged PID file keeps its own reason instead of being
+	// read as a stopped proxy.
 	path, reason := sessionBusSocket()
 	if reason != "" {
 		return doctor.ProxyUnknown, unknownDetail(reason, pidErr)
@@ -84,7 +85,11 @@ func brokerState(root string) (doctor.ProxyState, string) {
 		return doctor.ProxyUnknown, unknownDetail(reason, pidErr)
 	}
 	if !owned {
-		return doctor.ProxyStopped, fmt.Sprintf("no process owns %s on %s", broker.BusName, path)
+		reason = fmt.Sprintf("no process owns %s on %s", broker.BusName, path)
+		if damagedPID(pidErr) {
+			return doctor.ProxyUnknown, unknownDetail(reason, pidErr)
+		}
+		return doctor.ProxyStopped, reason
 	}
 	if problem := proxyForRootProblem(pid, subcommand, root); problem != "" {
 		return doctor.ProxyStopped, problem
@@ -92,10 +97,16 @@ func brokerState(root string) (doctor.ProxyState, string) {
 	return doctor.ProxyRunning, fmt.Sprintf("PID %d, D-Bus activated", pid)
 }
 
-// unknownDetail names why the bus lookup could not answer, and keeps a PID
-// file reason it could not use.
+// damagedPID reports a PID file that exists and cannot be used: unreadable, or
+// not exactly 1 positive number. On its own it is unknown state, never stopped.
+func damagedPID(pidErr error) bool {
+	return pidErr != nil && !errors.Is(pidErr, errNoPIDFile)
+}
+
+// unknownDetail names why the bus lookup could not answer, and keeps a PID file
+// reason it could not use.
 func unknownDetail(reason string, pidErr error) string {
-	if pidErr == nil || errors.Is(pidErr, errNoPIDFile) {
+	if !damagedPID(pidErr) {
 		return reason
 	}
 	return reason + "; " + pidErr.Error()

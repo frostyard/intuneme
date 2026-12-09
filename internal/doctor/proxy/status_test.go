@@ -484,6 +484,7 @@ func TestBusAddressIsOneUnixPath(t *testing.T) {
 			"unix:path=/a;unix:path=/b",
 			"unix:path=/a,guid=1",
 			"unix:abstract=/a",
+			"tcp:path=/a",
 			"tcp:host=127.0.0.1,port=1",
 			"unix:path=relative",
 			"unix:path=",
@@ -536,12 +537,13 @@ func TestBusAddressIsOneUnixPath(t *testing.T) {
 	})
 }
 
-func TestBrokerOwnerForAnotherRootIsNotThisRoot(t *testing.T) {
-	socket := testBusAt(t, filepath.Join(t.TempDir(), "bus"))
-	otherRoot := filepath.Join(t.TempDir(), "another-root")
-
+// startBusOwner starts this test binary owning the broker's name on the test
+// bus, with the command line a broker proxy for root has, and waits until it
+// owns it.
+func startBusOwner(t *testing.T, socket, root string) *exec.Cmd {
+	t.Helper()
 	child := exec.Command(os.Args[0], "-test.run=^$")
-	child.Args = []string{"intuneme", "-test.run=^$", "broker-proxy", "--", "--root", otherRoot}
+	child.Args = []string{"intuneme", "-test.run=^$", "broker-proxy", "--", "--root", root}
 	child.Env = append(os.Environ(), envBusOwner+"=unix:path="+socket)
 	stdout, err := child.StdoutPipe()
 	if err != nil {
@@ -570,13 +572,130 @@ func TestBrokerOwnerForAnotherRootIsNotThisRoot(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the bus owner did not take the broker name")
 	}
+	return child
+}
+
+func TestBrokerOwnerForAnotherRootIsNotThisRoot(t *testing.T) {
+	socket := testBusAt(t, filepath.Join(t.TempDir(), "bus"))
+	otherRoot := filepath.Join(t.TempDir(), "another-root")
+	startBusOwner(t, socket, otherRoot)
 
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+socket)
-	state, detail := brokerState(t.TempDir())
+	state, detail := Status(t.TempDir())(doctor.ProxyBroker)
 	if state == doctor.ProxyRunning {
 		t.Errorf("a broker for another root is running: %s", detail)
 	}
 	if !strings.Contains(detail, otherRoot) {
 		t.Errorf("detail %q does not name the other root %s", detail, otherRoot)
 	}
+}
+
+// TestBrokerStatusFromPIDFile tests the broker's PID-file path through Status
+// with no bus reachable: only a verified process of this root is running, and a
+// damaged PID file is never read as stopped.
+func TestBrokerStatusFromPIDFile(t *testing.T) {
+	noBus := t.TempDir()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	t.Setenv("XDG_RUNTIME_DIR", noBus)
+	const busUnavailable = "is not a session bus socket"
+
+	t.Run("a broker for this root", func(t *testing.T) {
+		root := t.TempDir()
+		proxy := ownProxy(t, root, "broker-proxy")
+		writeProxyPID(t, root, "broker-proxy", proxy.Process.Pid)
+		dialed := recordDial(t)
+		state, detail := Status(root)(doctor.ProxyBroker)
+		if state != doctor.ProxyRunning || detail != fmt.Sprintf("PID %d", proxy.Process.Pid) {
+			t.Errorf("broker is %s (%s), want running for PID %d", state, detail, proxy.Process.Pid)
+		}
+		if len(*dialed) != 0 {
+			t.Errorf("a running broker dialed %q, want no bus", *dialed)
+		}
+	})
+
+	t.Run("a foreign process", func(t *testing.T) {
+		root := t.TempDir()
+		stranger := startIdleProcess(t, "sleep", []string{"sleep", "30"})
+		writeProxyPID(t, root, "broker-proxy", stranger.Process.Pid)
+		if state, detail := Status(root)(doctor.ProxyBroker); state != doctor.ProxyUnknown || !strings.Contains(detail, busUnavailable) {
+			t.Errorf("broker is %s (%s), want unknown for the unavailable bus", state, detail)
+		}
+	})
+
+	t.Run("no live process", func(t *testing.T) {
+		root := t.TempDir()
+		writeProxyPID(t, root, "broker-proxy", finishedPID(t))
+		if state, detail := Status(root)(doctor.ProxyBroker); state != doctor.ProxyUnknown || !strings.Contains(detail, busUnavailable) {
+			t.Errorf("broker is %s (%s), want unknown for the unavailable bus", state, detail)
+		}
+	})
+
+	t.Run("another proxy's subcommand", func(t *testing.T) {
+		root := t.TempDir()
+		other := ownProxy(t, root, "notify-proxy")
+		writeProxyPID(t, root, "broker-proxy", other.Process.Pid)
+		if state, detail := Status(root)(doctor.ProxyBroker); state != doctor.ProxyUnknown || !strings.Contains(detail, busUnavailable) {
+			t.Errorf("broker is %s (%s), want unknown for the unavailable bus", state, detail)
+		}
+	})
+
+	t.Run("a damaged PID file", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "broker-proxy.pid"), []byte("not-a-pid\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		state, detail := Status(root)(doctor.ProxyBroker)
+		if state != doctor.ProxyUnknown || !strings.Contains(detail, "does not hold exactly 1 positive number") || !strings.Contains(detail, busUnavailable) {
+			t.Errorf("broker is %s (%s), want unknown with both reasons", state, detail)
+		}
+	})
+
+	t.Run("an unreadable PID file", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "broker-proxy.pid"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		state, detail := Status(root)(doctor.ProxyBroker)
+		if state != doctor.ProxyUnknown || !strings.Contains(detail, "cannot read the PID file") || !strings.Contains(detail, busUnavailable) {
+			t.Errorf("broker is %s (%s), want unknown with both reasons", state, detail)
+		}
+	})
+}
+
+// TestBrokerStatusOnTheSessionBus tests each bus outcome through Status on a
+// private bus: a verified owner for this root is running, and no owner is
+// stopped only while the PID file is absent or healthy.
+func TestBrokerStatusOnTheSessionBus(t *testing.T) {
+	t.Run("an owner for this root", func(t *testing.T) {
+		socket := testBusAt(t, filepath.Join(t.TempDir(), "bus"))
+		root := t.TempDir()
+		startBusOwner(t, socket, root)
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+socket)
+		state, detail := Status(root)(doctor.ProxyBroker)
+		if state != doctor.ProxyRunning || !strings.Contains(detail, "D-Bus activated") {
+			t.Errorf("broker is %s (%s), want running through D-Bus activation", state, detail)
+		}
+	})
+
+	t.Run("no owner", func(t *testing.T) {
+		socket := testBusAt(t, filepath.Join(t.TempDir(), "bus"))
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+socket)
+		state, detail := Status(t.TempDir())(doctor.ProxyBroker)
+		if state != doctor.ProxyStopped || !strings.Contains(detail, "no process owns") {
+			t.Errorf("broker is %s (%s), want stopped without an owner", state, detail)
+		}
+	})
+
+	t.Run("no owner with a damaged PID file", func(t *testing.T) {
+		socket := testBusAt(t, filepath.Join(t.TempDir(), "bus"))
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "broker-proxy.pid"), []byte("not-a-pid\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+socket)
+		state, detail := Status(root)(doctor.ProxyBroker)
+		if state != doctor.ProxyUnknown || !strings.Contains(detail, "no process owns") || !strings.Contains(detail, "does not hold exactly 1 positive number") {
+			t.Errorf("broker is %s (%s), want unknown with both reasons", state, detail)
+		}
+	})
 }

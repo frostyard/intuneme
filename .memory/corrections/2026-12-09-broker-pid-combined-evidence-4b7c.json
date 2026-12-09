@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-09",
+  "scope": "internal/doctor/proxy broker state",
+  "correction": "The broker's answer combines its PID file and its bus-name owner, and neither piece alone may read a damaged PID file as stopped. A PID file that exists but cannot be read, or does not hold exactly 1 positive number, is unknown: with no bus the answer is unknown naming both reasons; with a reachable bus and no owner it stays unknown naming both; a verified owner of this root still gives running with the D-Bus activation detail; no owner with an absent or healthy PID file stays stopped. Through Status, a foreign, stale or wrong-subcommand process for this root is never running.",
+  "evidence": "frostyard/intuneme review round 2 of head 703b010ad5496e009bc270aa134f56d0d4a3d8b4, blocking point B1; the adapter previously answered stopped when a reachable bus had no owner and the broker PID file was damaged.",
+  "promoted_to": "internal/doctor/proxy/status_test.go"
+}
