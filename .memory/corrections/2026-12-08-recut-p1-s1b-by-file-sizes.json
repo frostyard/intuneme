@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "P1-S1b was planned as one M step and its branch reached 1,485 gate-counted lines; its review found 9 blocking points whose fixes bring it to about 1,635. It is re-cut into P1-S1b (the command and its startup, every proxy unknown) and P1-S1b2 (the proxy status adapter and the docs), each estimated from the branch's per-file line counts at about 850 with fixes and records. A first proposal that kept the PID adapter with the command measured about 1,150 to 1,300, too close to the 1,200 preflight.",
+  "evidence": "frostyard/intuneme branch feat/doctor-command at babb2cf32c783b0672efa03d55c391ed8a7632b6 (base b2e8721480ffb22c37bfb30ec424013e0cfae9ef): git diff --stat gives cmd/doctor_proxy.go 338 and cmd/doctor_test.go 722 lines, the proxy and bus tests from line 435; cross-review Not ready with 9 blocking points",
+  "promoted_to": "AGENTS.md"
+}
