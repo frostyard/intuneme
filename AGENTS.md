@@ -174,7 +174,23 @@ decision rationale rather than user-facing guides.
   a broader one the API does not have.
   A step whose estimate passes 1,200 gate-counted lines is split before it
   runs, so one fix round with its tests and 1 record per blocking point
-  still fits under 1,500. An order test lists the expected IDs written
+  still fits under 1,500. When a step is re-cut from a pushed branch,
+  each part's estimate is that branch's per-file line counts for the
+  files it takes plus its review's fixes and records, and the docs that
+  describe a behavior land with the step that completes it, not before.
+  A step never leaves a provisional command on `main`: every green Tests
+  run on `main` publishes the rolling `dev` prerelease (`snapshot.yml`),
+  so a step either completes a command or registers none. A regression
+  test runs the exact invocations its review reproduced (such as
+  `--version status`) against the base build's output and exit status. A
+  no-write test runs through the real adapters, with every file they
+  could change (such as PID files) present. A port source is named by
+  branch and full SHA as a source only, with the current `main` as base.
+  When a step's work allows 2 routes, its stop condition tests each.
+  A test that a document matches output compares it to what the command
+  itself prints, never to the package's rendering, which the command's
+  reporter may change.
+  An order test lists the expected IDs written
   out, and a read-failure test keeps the file in place.
   A check's fix is an action that can change the condition it reports;
   a skip's fix may instead be a manual check labeled as one, naming what
