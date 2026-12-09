@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor host.helpers fail branch",
+  "correction": "A test for an unreadable rule beside an independent failure must pin the fix by equality, not only the status and message. The fail branch keeps the fix intuneme start, and the table helper only checks that a fix is non-empty and contains a substring, so a wrong fix that still names the rule would pass. Compare the fix exactly; a fail whose only other condition is an unreadable rule must never take the skip's manual check.",
+  "evidence": "Cross-review round 2 of fix/doctor-unreadable-host-rules at 7e37d3c52c7eb1985f01c0235fe613839c55dea6, blocker B1: the case 'a missing helper with an unreadable rule fails and names both' did not assert its fix. Guard: TestDoctorHelpersStates compares c.Fix to exactly intuneme start for that case; replacing the fail-branch fix with manualRuleCheck(sudoersRulePath) fails it.",
+  "promoted_to": "internal/doctor/doctor_test.go"
+}

@@ -555,6 +555,7 @@ func TestDoctorHelpersStates(t *testing.T) {
 		want                        Status
 		wantText, wantFix, alsoText string
 		mismatchFixExact            bool
+		fixExact                    string // the fix, compared by equality
 	}{
 		{name: "an unreadable rule alone is skipped", mutate: func(f *fixture) { f.ruleState, f.broker = "eacces", true }, want: Skip, wantText: "could not be checked by this user"},
 		{name: "absent rule fails", mutate: func(f *fixture) { f.ruleState = "absent" }, want: Fail, wantText: "missing"},
@@ -582,7 +583,7 @@ func TestDoctorHelpersStates(t *testing.T) {
 		{name: "a mismatched config with an unreadable rule warns and names both", mutate: func(f *fixture) { f.helperMachine, f.ruleState = "othermachine", "eacces" }, want: Warn, wantText: "othermachine", alsoText: "could not be checked by this user", mismatchFixExact: true},
 		{name: "a missing helper with an unreadable rule fails and names both", mutate: func(f *fixture) {
 			f.missingHelpers["machine"], f.ruleState = true, "eacces"
-		}, want: Fail, wantText: "machine-exec", alsoText: "could not be checked by this user"},
+		}, want: Fail, wantText: "machine-exec", alsoText: "could not be checked by this user", fixExact: "intuneme start"},
 		{name: "an absent rule never hides another root's config", mutate: func(f *fixture) {
 			f.helperMachine, f.ruleState = "othermachine", "absent"
 		}, want: Fail, wantText: "sudoers rule", alsoText: "othermachine"},
@@ -607,6 +608,9 @@ func TestDoctorHelpersStates(t *testing.T) {
 				if got, want := c.Fix, "intuneme start --root "+f.root; got != want {
 					t.Fatalf("fix = %q, want exactly %q", got, want)
 				}
+			}
+			if tt.fixExact != "" && c.Fix != tt.fixExact {
+				t.Fatalf("fix = %q, want exactly %q", c.Fix, tt.fixExact)
 			}
 			if tt.name == "an unreadable rule alone is skipped" {
 				wantFix := manualRuleFix(sudoersRulePath)
