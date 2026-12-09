@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor/proxy",
+  "correction": "A PID file proves a proxy only when that process's command line names this proxy's own subcommand, tested each way round: a notification proxy process never counts for the screencast proxy, nor the reverse, and a proxy for another root or a foreign executable never counts either.",
+  "evidence": "frostyard/intuneme port source feat/doctor-command at babb2cf32c783b0672efa03d55c391ed8a7632b6, carried blocking point B4 for P1-S1b.",
+  "promoted_to": "internal/doctor/proxy/status_test.go"
+}

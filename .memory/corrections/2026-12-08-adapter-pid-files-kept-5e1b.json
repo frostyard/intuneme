@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "internal/doctor/proxy",
+  "correction": "The adapter's no-write contract is proven in its own test, not only through the command: for each proxy, a PID file naming its own live process, a foreign live process, no live process and malformed content each keep the same content hash, mode, size and sentinel mtime after the adapter's answer. A stale or malformed PID file is never removed or rewritten.",
+  "evidence": "frostyard/intuneme port source feat/doctor-command at babb2cf32c783b0672efa03d55c391ed8a7632b6, carried blocking point B2 for P1-S1b (its command-wide fixture belongs to P1-S1b2).",
+  "promoted_to": "internal/doctor/proxy/status_test.go"
+}
