@@ -12,6 +12,14 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// Doctor's adapter tests re-execute the test binary in these modes.
+	if addr := os.Getenv(envDoctorBusOwner); addr != "" {
+		os.Exit(ownDoctorTestBusName(addr))
+	}
+	if os.Getenv(envDoctorIdleChild) != "" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	rep = clix.NewReporter()
 	os.Exit(m.Run())
 }
