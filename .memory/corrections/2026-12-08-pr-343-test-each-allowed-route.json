@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "The work allowed a direct socket dial or an address handed to godbus, but TestBusAddressIsOneUnixPath tested only the address. It now asserts, for the direct route, that exactly the decoded path reaches the dial seam with nothing else dialed and no dial in the test.",
+  "evidence": "frostyard/intuneme#343 owner review round 1 at 9d3acb59f98619948a99890988214afab6b62f9c, Not ready with 5 blocking points",
+  "promoted_to": "AGENTS.md"
+}

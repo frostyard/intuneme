@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "The no-write test ran through a temporary unknown adapter, so a real adapter that deletes a PID file would pass it. TestDoctorWritesNoFile now runs through the real adapter with every proxy's PID file present, and the adapter step adds TestProxyStatusWritesNoFile.",
+  "evidence": "frostyard/intuneme#343 owner review round 1 at 9d3acb59f98619948a99890988214afab6b62f9c, Not ready with 5 blocking points",
+  "promoted_to": "AGENTS.md"
+}
