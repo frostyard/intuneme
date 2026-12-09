@@ -46,8 +46,9 @@ as untrue in the pull request.
      that exists. Say which.
 4. **Move before you cut.** Put each moved part in its new place first: a
    page in the tool's docs home (its own site, for example `site/content/`
-   with the frostyard-docs-site skill, or its full guide in
-   frostyard/frostyard-org) or a page in `docs/`. A new `docs/` page starts from its category's `TEMPLATE.md`
+   with the frostyard-docs-site skill, its centrally authored guide, or its
+   product-owned guide following the [site contract](https://github.com/frostyard/frostyard-org/blob/main/docs/specs/product-pages.md)) or a page in
+   `docs/`. A new `docs/` page starts from its category's `TEMPLATE.md`
    when it is an ADR, design, spec or plan; a runbook or development guide
    can be a plain page. Add every new page to `docs/README.md`
    (frostyard-repo-docs skill).
@@ -60,8 +61,14 @@ as untrue in the pull request.
    - The documentation line links the docs home for a user-facing tool or
      app: its own site at its URL (`https://frostyard.github.io/<repo>/` for
      a site in core ADR-0070's layout) or its full guide on frostyard.org
-     (core ADR-0084); pkg.go.dev for a library, the live site for a
-     website, and `docs/README.md` otherwise.
+     ([B9](https://github.com/frostyard/core/blob/main/docs/specs/repository-baseline.md#b9-sweep-check)).
+     For a product-owned full guide, use its canonical URL once public
+     evidence verifies publication from the qualifying release
+     ([ADR-0094](https://github.com/frostyard/core/blob/main/docs/adr/0094-recognize-released-product-owned-guides.md)).
+     Until then keep the working documentation link. When a product landing
+     page points to a qualifying manual, the README links the manual.
+     For other kinds use pkg.go.dev for a library, the live site for a website,
+     and `docs/README.md` otherwise.
    - Add an optional section only when it has content (`Requirements`,
      `How it works`, `Problem records`, `Privacy`, `Limits`, `Credits`, and
      the kind's own, from the spec). Keep `Develop` and `Where to go next`
