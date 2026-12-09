@@ -385,13 +385,23 @@ func TestDoctorRecordsNoProblem(t *testing.T) {
 	socket.ExpectNone(200 * time.Millisecond)
 }
 
-// startIdleProcess starts the test binary with argv as its whole command line
-// and keeps it alive in a child mode.
-func startIdleProcess(t *testing.T, argv []string) *exec.Cmd {
+// startIdleProcess starts exe with argv as its whole command line and keeps it
+// alive in a child mode. Each env entry replaces an inherited value of its key.
+func startIdleProcess(t *testing.T, exe string, argv []string, env ...string) *exec.Cmd {
 	t.Helper()
-	child := exec.Command(os.Args[0], "-test.run=^$")
+	child := exec.Command(exe)
 	child.Args = argv
 	child.Env = append(os.Environ(), envDoctorIdleChild+"=1")
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		kept := child.Env[:0]
+		for _, existing := range child.Env {
+			if k, _, _ := strings.Cut(existing, "="); k != key {
+				kept = append(kept, existing)
+			}
+		}
+		child.Env = append(kept, entry)
+	}
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +409,20 @@ func startIdleProcess(t *testing.T, argv []string) *exec.Cmd {
 		_ = child.Process.Kill()
 		_, _ = child.Process.Wait()
 	})
+	waitForCommandLine(t, child.Process.Pid)
 	return child
+}
+
+// waitForCommandLine waits until the child has exec'd: /proc/<pid>/cmdline is
+// empty for a moment during execve.
+func waitForCommandLine(t *testing.T, pid int) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline")); err == nil && len(data) > 1 {
+			return
+		}
+	}
+	t.Fatalf("PID %d never showed a command line", pid)
 }
 
 func writeProxyPID(t *testing.T, root, name string, pid int) {
@@ -410,29 +433,72 @@ func writeProxyPID(t *testing.T, root, name string, pid int) {
 }
 
 func TestProxyStatusChecksTheProcess(t *testing.T) {
-	root := t.TempDir()
-	status := doctorProxyStatus(root)
+	t.Run("a foreign process", func(t *testing.T) {
+		root := t.TempDir()
+		stranger := startIdleProcess(t, "sleep", []string{"sleep", "30"})
+		writeProxyPID(t, root, "notify-proxy", stranger.Process.Pid)
+		if state, detail := doctorProxyStatus(root)(doctor.ProxyNotify); state != doctor.ProxyStopped {
+			t.Errorf("a PID file for a foreign process is %s (%s), want stopped", state, detail)
+		}
+	})
 
-	stranger := startIdleProcess(t, []string{"sleep", "30"})
-	writeProxyPID(t, root, "notify-proxy", stranger.Process.Pid)
-	if state, detail := status(doctor.ProxyNotify); state != doctor.ProxyStopped {
-		t.Errorf("a PID file for a foreign process is %s (%s), want stopped", state, detail)
-	}
+	t.Run("an intuneme-prefixed impostor", func(t *testing.T) {
+		root := t.TempDir()
+		impostor := filepath.Join(t.TempDir(), "intuneme-helper")
+		data, err := os.ReadFile(os.Args[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(impostor, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		child := startIdleProcess(t, impostor, []string{impostor, "notify-proxy", "--root", root})
+		writeProxyPID(t, root, "notify-proxy", child.Process.Pid)
+		if state, detail := doctorProxyStatus(root)(doctor.ProxyNotify); state != doctor.ProxyStopped {
+			t.Errorf("an impostor named intuneme-helper is %s (%s), want stopped", state, detail)
+		}
+	})
 
-	proxy := startIdleProcess(t, []string{"intuneme", "-test.run=^$", "notify-proxy", "--", "--root", root})
-	writeProxyPID(t, root, "notify-proxy", proxy.Process.Pid)
-	if state, detail := status(doctor.ProxyNotify); state != doctor.ProxyRunning {
-		t.Errorf("the proxy's own process is %s (%s), want running", state, detail)
-	}
+	t.Run("the proxy's own process", func(t *testing.T) {
+		root := t.TempDir()
+		link := filepath.Join(t.TempDir(), "intuneme")
+		if err := os.Symlink(os.Args[0], link); err != nil {
+			t.Fatal(err)
+		}
+		proxy := startIdleProcess(t, link, []string{link, "-test.run=^$", "notify-proxy", "--", "--root", root})
+		writeProxyPID(t, root, "notify-proxy", proxy.Process.Pid)
+		if state, detail := doctorProxyStatus(root)(doctor.ProxyNotify); state != doctor.ProxyRunning {
+			t.Errorf("an intuneme symlink of this executable is %s (%s), want running", state, detail)
+		}
+	})
+
+	t.Run("a default root from the proxy's HOME", func(t *testing.T) {
+		doctorHome := t.TempDir()
+		t.Setenv("HOME", doctorHome)
+		root := filepath.Join(doctorHome, ".local", "share", "intuneme")
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		proxyHome := t.TempDir()
+		proxy := startIdleProcess(t, os.Args[0], []string{"intuneme", "-test.run=^$", "notify-proxy"}, "HOME="+proxyHome)
+		writeProxyPID(t, root, "notify-proxy", proxy.Process.Pid)
+		state, detail := doctorProxyStatus(root)(doctor.ProxyNotify)
+		if state != doctor.ProxyStopped {
+			t.Errorf("a proxy with HOME %s is %s (%s), want stopped for root %s", proxyHome, state, detail, root)
+		}
+		want := filepath.Join(proxyHome, ".local", "share", "intuneme")
+		if !strings.Contains(detail, want) {
+			t.Errorf("detail %q does not name the proxy's default root %s", detail, want)
+		}
+	})
 }
 
-// testBus starts a private session bus daemon and returns its socket path.
-func testBus(t *testing.T) string {
+// testBusAt starts a private session bus daemon on socket and returns it.
+func testBusAt(t *testing.T, socket string) string {
 	t.Helper()
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skipf("dbus-daemon is not installed: %v", err)
 	}
-	socket := filepath.Join(t.TempDir(), "bus")
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--nopidfile", "--address=unix:path="+socket)
 	if err := daemon.Start(); err != nil {
 		t.Fatal(err)
@@ -478,13 +544,21 @@ func TestBrokerStatusNeverStartsABus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, address := range []string{"", fmt.Sprintf("tcp:host=127.0.0.1,port=%d", port),
-		fmt.Sprintf("unix:path=%s/missing;tcp:host=127.0.0.1,port=%d", missing, port)} {
-		t.Run("reject "+address, func(t *testing.T) {
-			t.Setenv("DBUS_SESSION_BUS_ADDRESS", address)
-			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-			if state, detail := doctorBrokerState(root); state != doctor.ProxyUnknown {
+	runDir := t.TempDir()
+	for _, tc := range []struct{ name, address string }{
+		{"unset", ""},
+		{"a tcp transport", fmt.Sprintf("tcp:host=127.0.0.1,port=%d", port)},
+		{"a list", fmt.Sprintf("unix:path=%s/missing;tcp:host=127.0.0.1,port=%d", missing, port)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DBUS_SESSION_BUS_ADDRESS", tc.address)
+			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(runDir, strings.ReplaceAll(tc.name, " ", "-")))
+			state, detail := doctorBrokerState(root)
+			if state != doctor.ProxyUnknown {
 				t.Errorf("broker is %s (%s), want unknown", state, detail)
+			}
+			if strings.Contains(detail, "tcp:") || strings.Contains(detail, "host=") {
+				t.Errorf("detail %q exposes the rejected address", detail)
 			}
 			assertNoTCPConnection(t, tcp)
 		})
@@ -532,48 +606,38 @@ func assertNoTCPConnection(t *testing.T, listener net.Listener) {
 	}
 }
 
-// parseOneUnixPath parses an address the way godbus does (entries on ';', keys
-// on ',', value unescaped by its exported decoder) and fails unless it holds
-// exactly one unix entry whose only key is path.
-func parseOneUnixPath(t *testing.T, addr string) string {
-	t.Helper()
-	entries := strings.Split(addr, ";")
-	if len(entries) != 1 {
-		t.Fatalf("%q has %d entries, want 1", addr, len(entries))
-	}
-	transport, keys, ok := strings.Cut(entries[0], ":")
-	if !ok || transport != "unix" {
-		t.Fatalf("%q is not a unix address", addr)
-	}
-	pairs := strings.Split(keys, ",")
-	if len(pairs) != 1 {
-		t.Fatalf("%q has %d keys, want only path", addr, len(pairs))
-	}
-	name, value, ok := strings.Cut(pairs[0], "=")
-	if !ok || name != "path" {
-		t.Fatalf("%q has no path key", addr)
-	}
-	path, err := dbus.UnescapeBusAddressValue(value)
-	if err != nil {
-		t.Fatalf("unescape %q: %v", value, err)
-	}
-	return path
-}
-
+// TestBusAddressIsOneUnixPath pins the socket path doctor hands to its direct
+// dial: exactly one unix:path= entry, decoded by godbus's own decoder, or the
+// runtime directory socket. Nothing here dials.
 func TestBusAddressIsOneUnixPath(t *testing.T) {
-	t.Run("from the environment", func(t *testing.T) {
+	t.Run("one escaped entry is the dial path", func(t *testing.T) {
 		want := filepath.Join(t.TempDir(), "bu;s,c=d%e")
-		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+dbus.EscapeBusAddressValue(want))
-		path, reason := sessionBusSocket()
-		if reason != "" {
-			t.Fatalf("sessionBusSocket: %s", reason)
+		escaped := dbus.EscapeBusAddressValue(want)
+		if decoded, err := dbus.UnescapeBusAddressValue(escaped); err != nil || decoded != want {
+			t.Fatalf("godbus roundtrip of %q: %q, %v", escaped, decoded, err)
 		}
-		if got := parseOneUnixPath(t, sessionBusAddress(path)); got != want {
-			t.Errorf("rebuilt address path is %q, want %q", got, want)
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+escaped)
+		if got, reason := sessionBusSocket(); reason != "" || got != want {
+			t.Errorf("dial path is %q (%s), want %q", got, reason, want)
 		}
 	})
 
-	t.Run("from the runtime directory", func(t *testing.T) {
+	t.Run("other addresses are not one unix path", func(t *testing.T) {
+		for _, addr := range []string{
+			"unix:path=/a;unix:path=/b",
+			"unix:path=/a,guid=1",
+			"unix:abstract=/a",
+			"tcp:host=127.0.0.1,port=1",
+			"unix:path=relative",
+			"unix:path=",
+		} {
+			if path, ok := oneUnixBusPath(addr); ok {
+				t.Errorf("%q is the dial path %q, want rejected", addr, path)
+			}
+		}
+	})
+
+	t.Run("the runtime directory socket", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "run;x,y=z%w")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -585,18 +649,35 @@ func TestBusAddressIsOneUnixPath(t *testing.T) {
 		t.Cleanup(func() { _ = listener.Close() })
 		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 		t.Setenv("XDG_RUNTIME_DIR", dir)
-		path, reason := sessionBusSocket()
-		if reason != "" {
-			t.Fatalf("sessionBusSocket: %s", reason)
+		if got, reason := sessionBusSocket(); reason != "" || got != filepath.Join(dir, "bus") {
+			t.Errorf("dial path is %q (%s), want the runtime socket", got, reason)
 		}
-		if want := filepath.Join(dir, "bus"); parseOneUnixPath(t, sessionBusAddress(path)) != want {
-			t.Errorf("rebuilt address does not hold %q", want)
+	})
+
+	t.Run("an invalid address falls back to the runtime socket", func(t *testing.T) {
+		runtimeDir := t.TempDir()
+		socket := testBusAt(t, filepath.Join(runtimeDir, "bus"))
+		tcp, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = tcp.Close() })
+		port := tcp.Addr().(*net.TCPAddr).Port
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", fmt.Sprintf("tcp:host=127.0.0.1,port=%d", port))
+		t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+		state, detail := doctorBrokerState(t.TempDir())
+		if state != doctor.ProxyStopped || !strings.Contains(detail, socket) {
+			t.Errorf("broker is %s (%s), want stopped on %s", state, detail, socket)
+		}
+		if strings.Contains(detail, "tcp:") || strings.Contains(detail, "host=") {
+			t.Errorf("detail %q exposes the rejected address", detail)
+		}
+		assertNoTCPConnection(t, tcp)
 	})
 }
 
 func TestBrokerOwnerForAnotherRootIsNotThisRoot(t *testing.T) {
-	socket := testBus(t)
+	socket := testBusAt(t, filepath.Join(t.TempDir(), "bus"))
 	otherRoot := filepath.Join(t.TempDir(), "another-root")
 
 	child := exec.Command(os.Args[0], "-test.run=^$")

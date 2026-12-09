@@ -73,18 +73,20 @@ status is 1 exactly when a check failed; warnings and skips alone exit 0.
   uses, clix's common flags included, never by scanning them; the privileged
   helper dispatch and every other startup step stay as they are.
 - The proxy status adapter starts nothing. A proxy's PID file proves it
-  running only when `/proc/<pid>/cmdline` names the intuneme executable, that
-  proxy's subcommand and this root (its `--root`, or the default root without
-  one), and the process belongs to this user; a live process that is anything
-  else is not running.
+  running only when the process belongs to this user, its executable is the
+  same file as the running intuneme (`/proc/<pid>/exe`, which `intuneme start`
+  sets from `os.Executable`), and `/proc/<pid>/cmdline` names that proxy's
+  subcommand and this root (its `--root`, or the proxy's own default root from
+  its `HOME` without one); a live process that is anything else, including a
+  different file with an intuneme-like name, is not running.
 - The broker's bus lookup uses one existing local socket: a single
-  `unix:path=` entry of `DBUS_SESSION_BUS_ADDRESS` with no other key, else
-  `$XDG_RUNTIME_DIR/bus` when it is a socket. The address is rebuilt as
-  `unix:path=<path>` with godbus's `EscapeBusAddressValue` and the socket is
-  dialed directly, so godbus never reads the environment, tries another entry
-  or starts a bus. With no such socket the broker's state is `unknown` with
-  that reason. A bus name owner counts only when its process passes the PID
-  check above for this root.
+  `unix:path=` entry of `DBUS_SESSION_BUS_ADDRESS` with no other key, decoded
+  by godbus's own decoder and dialed directly, else `$XDG_RUNTIME_DIR/bus`
+  when it is a socket. An invalid nonempty address is rejected without echoing
+  it and that runtime socket is still used; with no such socket the broker's
+  state is `unknown` with that reason. godbus never reads the environment,
+  tries another entry or starts a bus. A bus name owner counts only when its
+  process passes the PID check above for this root.
 
 ## References
 

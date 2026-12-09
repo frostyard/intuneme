@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/frostyard/intuneme/internal/broker"
-	"github.com/frostyard/intuneme/internal/config"
 	"github.com/frostyard/intuneme/internal/doctor"
 	"github.com/godbus/dbus/v5"
 )
@@ -102,9 +101,12 @@ func proxyForRootProblem(pid int, subcommand, root string) string {
 	if err != nil {
 		return fmt.Sprintf("cannot read the command line of PID %d: %v", pid, err)
 	}
+	if problem := executableProblem(pid); problem != "" {
+		return problem
+	}
 	fields := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
-	if len(fields) < 2 || !strings.HasPrefix(filepath.Base(fields[0]), "intuneme") {
-		return fmt.Sprintf("PID %d is not an intuneme process", pid)
+	if len(fields) < 2 {
+		return fmt.Sprintf("PID %d has no command line", pid)
 	}
 	command, rootArg := proxyCommand(fields[1:])
 	if command != subcommand {
@@ -116,6 +118,30 @@ func proxyForRootProblem(pid int, subcommand, root string) string {
 	}
 	if served != cleanRoot(root) {
 		return fmt.Sprintf("PID %d serves root %s, not %s", pid, served, cleanRoot(root))
+	}
+	return ""
+}
+
+// executableProblem reports why pid does not run this intuneme executable.
+// "intuneme start" launches a proxy with os.Executable, so the proxy's
+// /proc/<pid>/exe is the same file as the doctor's executable; a process whose
+// name only starts with "intuneme" is not that executable.
+func executableProblem(pid int) string {
+	exe, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "exe"))
+	if err != nil {
+		return fmt.Sprintf("cannot read the executable of PID %d: %v", pid, err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Sprintf("cannot determine the intuneme executable: %v", err)
+	}
+	selfInfo, err := os.Stat(self)
+	if err != nil {
+		return fmt.Sprintf("cannot inspect the intuneme executable: %v", err)
+	}
+	info, err := os.Stat(exe)
+	if err != nil || !os.SameFile(selfInfo, info) {
+		return fmt.Sprintf("PID %d is not the intuneme executable", pid)
 	}
 	return ""
 }
@@ -139,14 +165,16 @@ func proxyCommand(args []string) (command, root string) {
 }
 
 // servedRoot is the data root a proxy serves: its --root made absolute against
-// the proxy's own working directory, or the default root without --root.
+// the proxy's own working directory, or that proxy's default root without
+// --root. The default root comes from the proxy's HOME, never from doctor's,
+// so a proxy running for another user's data root does not count.
 func servedRoot(pid int, rootArg string) (string, error) {
 	if rootArg == "" {
-		root, err := config.DefaultRoot()
+		home, err := procHome(pid)
 		if err != nil {
 			return "", err
 		}
-		return cleanRoot(root), nil
+		return cleanRoot(filepath.Join(home, ".local", "share", "intuneme")), nil
 	}
 	if filepath.IsAbs(rootArg) {
 		return filepath.Clean(rootArg), nil
@@ -156,6 +184,24 @@ func servedRoot(pid int, rootArg string) (string, error) {
 		return "", fmt.Errorf("cannot resolve the relative --root %q of PID %d: %v", rootArg, pid, err)
 	}
 	return filepath.Join(cwd, rootArg), nil
+}
+
+// procHome is the HOME the process runs with, read from its environment.
+func procHome(pid int) (string, error) {
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
+	if err != nil {
+		return "", fmt.Errorf("cannot read the environment of PID %d: %v", pid, err)
+	}
+	home := ""
+	for _, entry := range strings.Split(string(data), "\x00") {
+		if value, ok := strings.CutPrefix(entry, "HOME="); ok {
+			home = value
+		}
+	}
+	if home == "" {
+		return "", fmt.Errorf("PID %d has no HOME", pid)
+	}
+	return home, nil
 }
 
 // cleanRoot makes a root comparable: absolute and clean, without resolving
@@ -184,32 +230,41 @@ func procRealUID(status string) (int, bool) {
 	return 0, false
 }
 
-// sessionBusSocket returns the one local session bus socket doctor may use.
-// DBUS_SESSION_BUS_ADDRESS is accepted only as a single unix:path= entry;
-// otherwise the socket $XDG_RUNTIME_DIR/bus is used when it exists. No other
-// transport, entry or key is accepted, and nothing here starts a bus.
+// sessionBusSocket returns the one local session bus socket doctor may use:
+// the single unix:path= entry of DBUS_SESSION_BUS_ADDRESS, else the socket
+// $XDG_RUNTIME_DIR/bus when it is one. An invalid address is rejected without
+// echoing it, and the runtime socket is still tried. No other transport, entry
+// or key is accepted, and nothing here starts a bus.
 func sessionBusSocket() (string, string) {
-	if raw := os.Getenv("DBUS_SESSION_BUS_ADDRESS"); raw != "" {
+	raw := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+	if raw != "" {
 		if path, ok := oneUnixBusPath(raw); ok {
 			return path, ""
 		}
-		return "", fmt.Sprintf("DBUS_SESSION_BUS_ADDRESS %q is not a single unix:path= entry", raw)
 	}
 	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		return "", "no DBUS_SESSION_BUS_ADDRESS and no XDG_RUNTIME_DIR"
-	}
 	path := filepath.Join(dir, "bus")
-	info, err := os.Stat(path)
-	if err != nil || info.Mode()&os.ModeSocket == 0 {
-		return "", fmt.Sprintf("%s is not a session bus socket", path)
+	if dir != "" {
+		if info, err := os.Stat(path); err == nil && info.Mode()&os.ModeSocket != 0 {
+			return path, ""
+		}
 	}
-	return path, ""
+	rejected := "DBUS_SESSION_BUS_ADDRESS is not a single unix:path= entry"
+	switch {
+	case raw == "" && dir == "":
+		return "", "no DBUS_SESSION_BUS_ADDRESS and no XDG_RUNTIME_DIR"
+	case raw == "":
+		return "", path + " is not a session bus socket"
+	case dir == "":
+		return "", rejected + " and XDG_RUNTIME_DIR is unset"
+	default:
+		return "", rejected + " and " + path + " is not a session bus socket"
+	}
 }
 
-// oneUnixBusPath parses one address entry the way godbus does: entries split
-// on ';', keys on ',', and the value is unescaped by godbus's own decoder. It
-// accepts only the unix transport and only a path key.
+// oneUnixBusPath parses the one address entry the dial uses, the way godbus
+// does: entries split on ';', keys on ',', and the value unescaped by godbus's
+// own decoder. It accepts only the unix transport and only a path key.
 func oneUnixBusPath(raw string) (string, bool) {
 	if strings.Contains(raw, ";") {
 		return "", false
@@ -227,13 +282,6 @@ func oneUnixBusPath(raw string) (string, bool) {
 		return "", false
 	}
 	return path, true
-}
-
-// sessionBusAddress rebuilds the address handed to godbus from the one socket
-// path, escaping the value with godbus's encoder: never the raw environment
-// value and never a path interpolated as is.
-func sessionBusAddress(path string) string {
-	return "unix:path=" + dbus.EscapeBusAddressValue(path)
 }
 
 // busNameOwnerPID asks the bus at path who owns the broker's name. It dials
