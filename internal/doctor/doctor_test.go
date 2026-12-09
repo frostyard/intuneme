@@ -556,7 +556,7 @@ func TestDoctorHelpersStates(t *testing.T) {
 		wantText, wantFix, alsoText string
 		mismatchFixExact            bool
 	}{
-		{name: "unreadable rule is not a failure", mutate: func(f *fixture) { f.ruleState = "eacces" }, want: Warn, wantText: "could not be read"},
+		{name: "an unreadable rule alone is skipped", mutate: func(f *fixture) { f.ruleState, f.broker = "eacces", true }, want: Skip, wantText: "could not be checked by this user"},
 		{name: "absent rule fails", mutate: func(f *fixture) { f.ruleState = "absent" }, want: Fail, wantText: "missing"},
 		{name: "rule is a directory", mutate: func(f *fixture) { f.ruleState = "dir" }, want: Fail, wantText: "not a regular file"},
 		{name: "helper is a directory", mutate: func(f *fixture) { f.helperState = "dir" }, want: Fail, wantText: "not a regular file"},
@@ -579,7 +579,10 @@ func TestDoctorHelpersStates(t *testing.T) {
 		{name: "another machine warns and names it", mutate: func(f *fixture) { f.helperMachine = "othermachine" }, want: Warn, wantText: "othermachine", mismatchFixExact: true},
 		{name: "another rootfs warns and names it", mutate: func(f *fixture) { f.helperRootfs = filepath.Join(f.base, "other", "rootfs") }, want: Warn, mismatchFixExact: true},
 		{name: "another UID warns and names it", mutate: func(f *fixture) { f.helperCfgUID = uint32(f.uid) + 1 }, want: Warn, mismatchFixExact: true},
-		{name: "a mismatch never hides an unreadable rule", mutate: func(f *fixture) { f.helperMachine, f.ruleState = "othermachine", "eacces" }, want: Warn, wantText: "othermachine", alsoText: "could not be read"},
+		{name: "a mismatched config with an unreadable rule warns and names both", mutate: func(f *fixture) { f.helperMachine, f.ruleState = "othermachine", "eacces" }, want: Warn, wantText: "othermachine", alsoText: "could not be checked by this user", mismatchFixExact: true},
+		{name: "a missing helper with an unreadable rule fails and names both", mutate: func(f *fixture) {
+			f.missingHelpers["machine"], f.ruleState = true, "eacces"
+		}, want: Fail, wantText: "machine-exec", alsoText: "could not be checked by this user"},
 		{name: "an absent rule never hides another root's config", mutate: func(f *fixture) {
 			f.helperMachine, f.ruleState = "othermachine", "absent"
 		}, want: Fail, wantText: "sudoers rule", alsoText: "othermachine"},
@@ -594,7 +597,8 @@ func TestDoctorHelpersStates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
 			tt.mutate(f)
-			c := checkByID(t, f.run(), "host.helpers")
+			report := f.run()
+			c := checkByID(t, report, "host.helpers")
 			assertCheck(t, c, tt.want, tt.wantText, tt.wantFix)
 			if tt.alsoText != "" && !strings.Contains(c.Message, tt.alsoText) {
 				t.Errorf("message %q does not also name %q", c.Message, tt.alsoText)
@@ -604,6 +608,26 @@ func TestDoctorHelpersStates(t *testing.T) {
 					t.Fatalf("fix = %q, want exactly %q", got, want)
 				}
 			}
+			if tt.name == "an unreadable rule alone is skipped" {
+				wantFix := manualRuleFix(sudoersRulePath)
+				if c.Fix != wantFix {
+					t.Fatalf("fix = %q, want exactly %q", c.Fix, wantFix)
+				}
+				if !strings.Contains(c.Message, sudoersRulePath) {
+					t.Errorf("message %q does not name the unchecked rule %s", c.Message, sudoersRulePath)
+				}
+				raw, err := json.Marshal(c)
+				must(t, err)
+				var fields map[string]json.RawMessage
+				must(t, json.Unmarshal(raw, &fields))
+				if got := strings.Join(sortedKeys(fields), ","); got != "fix,id,message,status" {
+					t.Errorf("keys = %q, want exactly id, status, message and fix", got)
+				}
+				// host.helpers is the only skip here: the fixture runs a proxy.
+				if report.Summary.Skip != 1 {
+					t.Fatalf("summary skip = %d, want the skip counted exactly once", report.Summary.Skip)
+				}
+			}
 			if tt.name == "another rootfs warns and names it" && !strings.Contains(c.Message, f.helperRootfs) {
 				t.Errorf("message %q does not name %q", c.Message, f.helperRootfs)
 			}
@@ -611,6 +635,78 @@ func TestDoctorHelpersStates(t *testing.T) {
 				t.Errorf("message %q does not name the other uid", c.Message)
 			}
 		})
+	}
+}
+
+// manualRuleFix is the expected fix text, written out here rather than taken
+// from the package, so the test is an independent oracle for it.
+func manualRuleFix(path string) string {
+	return "verify by hand: sudo test -f " + path + " (shows the file exists; not that sudo or polkit loads it)"
+}
+
+func TestDoctorPolkitUnreadable(t *testing.T) {
+	f := newFixture(t)
+	f.polkitState = "eacces"
+	report := f.run()
+	c := checkByID(t, report, "host.polkit")
+	if c.Status != Skip {
+		t.Fatalf("host.polkit status = %s, want skip (%q)", c.Status, c.Message)
+	}
+	if want := manualRuleFix(polkitRulePath); c.Fix != want {
+		t.Fatalf("fix = %q, want exactly the labeled manual check %q", c.Fix, want)
+	}
+	if !strings.Contains(c.Message, polkitRulePath) {
+		t.Errorf("message %q does not name the polkit rule", c.Message)
+	}
+	// The fix is output only: doctor starts nothing and calls no sudo.
+	for _, call := range f.runner.calls {
+		if call[0] == "sudo" || (call[0] == "intuneme" && len(call) > 1 && call[1] == "start") {
+			t.Errorf("doctor ran %v", call)
+		}
+	}
+	for _, name := range f.runner.lookups {
+		if name == "sudo" {
+			t.Errorf("doctor looked up sudo")
+		}
+	}
+	if len(f.runner.attached) != 0 || len(f.runner.background) != 0 {
+		t.Errorf("doctor ran an attached or background command: %v %v", f.runner.attached, f.runner.background)
+	}
+}
+
+func TestDoctorUnreadableRulesOnAStandardHost(t *testing.T) {
+	f := newFixture(t)
+	// Debian and Ubuntu close both rule directories to normal users.
+	f.ruleState, f.polkitState = "eacces", "eacces"
+	f.broker, f.notify, f.screencast = true, true, true
+	report := f.run()
+	for _, c := range report.Checks {
+		switch c.ID {
+		case "host.helpers":
+			if c.Status != Skip {
+				t.Errorf("host.helpers = %s, want skip (%q)", c.Status, c.Message)
+			}
+			if want := manualRuleFix(sudoersRulePath); c.Fix != want {
+				t.Errorf("host.helpers fix = %q, want %q", c.Fix, want)
+			}
+		case "host.polkit":
+			if c.Status != Skip {
+				t.Errorf("host.polkit = %s, want skip (%q)", c.Status, c.Message)
+			}
+			if want := manualRuleFix(polkitRulePath); c.Fix != want {
+				t.Errorf("host.polkit fix = %q, want %q", c.Fix, want)
+			}
+		default:
+			if c.Status != Pass {
+				t.Errorf("%s = %s on a fully initialized host, want pass (%q)", c.ID, c.Status, c.Message)
+			}
+		}
+		if c.Fix == "intuneme start" {
+			t.Errorf("%s has the fix \"intuneme start\", which cannot change a directory's permissions", c.ID)
+		}
+	}
+	if want := (Summary{Pass: 9, Skip: 2}); report.Summary != want {
+		t.Fatalf("summary = %+v, want %+v", report.Summary, want)
 	}
 }
 
