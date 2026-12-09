@@ -12,6 +12,7 @@ intuneme runs Microsoft Intune in a [systemd-nspawn](https://www.freedesktop.org
 ## What it does
 
 - **Container lifecycle.** `init`, `start`, `stop`, `destroy` and `recreate` manage the container; `recreate` keeps the enrollment. [Quick start](https://frostyard.github.io/intuneme/getting-started/quick-start/)
+- **Read-only diagnosis.** `intuneme doctor` prints each host readiness check with a fix, as text or JSON, and changes nothing. [Troubleshooting](https://frostyard.github.io/intuneme/troubleshooting/)
 - **Signed image.** `init` and `recreate` check the image's cosign signature before they extract it. [Upgrading](https://frostyard.github.io/intuneme/user-guide/upgrading/)
 - **Single sign-on on the host.** The broker proxy gives Edge, VS Code and other MSAL apps on the host the container's sign-in. [Broker proxy](https://frostyard.github.io/intuneme/user-guide/broker-proxy/)
 - **Notifications and screen sharing.** The notify and screencast proxies show the container's Edge notifications on the host and let Teams share host screens. [Notifications](https://frostyard.github.io/intuneme/user-guide/notifications/), [Screen sharing](https://frostyard.github.io/intuneme/user-guide/screen-sharing/)

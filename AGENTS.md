@@ -21,6 +21,14 @@ The optional `product_name` key is validated only at use in `start`, before sudo
 
 `config.Load` validates `rootfs_path` with `config.ValidateRootfsPath`: it must be absolute and clean, must not be `/` or a top-level directory, and must not be or contain the home directory or the data root, also after the parent path's symlinks are resolved. Every `sudo rm -rf` of a rootfs goes through `cmd.removeRootfs`, which checks again, never a direct `r.Run("sudo", "rm", "-rf", ...)`.
 
+## Doctor
+
+`intuneme doctor` is read-only and starts no problem recorder, so it creates no
+crash file even in a release build. Its contract is
+[docs/specs/doctor.md](docs/specs/doctor.md): real state only, no loader or
+display fallback, `host.config` gates later checks, and exit 1 means a failed
+check.
+
 ## Executing commands inside the container
 
 `nspawn.Exec()` uses the installed Go helper to enter the container namespaces and execute as the numeric configured user. Background GUI processes are reparented inside the container.

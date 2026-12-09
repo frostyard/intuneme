@@ -177,6 +177,19 @@ Reports container state without modifying anything.
 
 Supports `--json` for machine-readable output via `clix.OutputJSON()`.
 
+## `intuneme doctor`
+
+Reports host readiness without changing anything
+([ADR-0006](../adr/0006-diagnose-with-a-read-only-doctor.md),
+[spec](../specs/doctor.md)). It honors `--root` and prints text or, with
+`--output json` or `--json`, JSON; exit 1 means a failed check. The 11 host
+checks and their gating are in the spec.
+
+Doctor starts no problem recorder, so a release build writes no crash file,
+and it runs no `sudo`, write, network or service action. `main` skips the
+recorder only for doctor, identified by Cobra's resolution on the same command
+tree and flags that execution uses.
+
 ## `intuneme shell`
 
 Opens an interactive bash login shell inside the container.

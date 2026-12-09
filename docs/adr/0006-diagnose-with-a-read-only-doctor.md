@@ -117,10 +117,10 @@ changes nothing.
 ## References
 
 - Plan: [plans/0001-doctor.md](../plans/0001-doctor.md)
+- Spec: [specs/doctor.md](../specs/doctor.md)
 - Shapes: [design/container-lifecycle.md](../design/container-lifecycle.md)
   and [design/overview.md](../design/overview.md#command-execution-inside-the-container)
-  (each gains doctor in the plan's steps), and `specs/doctor.md` (written
-  with step P1-S1b's code)
+  (each gains doctor in the plan's steps)
 - Builds on: [ADR-0001](0001-make-helper-privilege-drop-irreversible.md),
   [ADR-0002](0002-pin-machine-operations-and-scope-shell-authorization.md),
   [ADR-0003](0003-record-problems-with-std-problems.md)
