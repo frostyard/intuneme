@@ -187,6 +187,9 @@ decision rationale rather than user-facing guides.
   could change (such as PID files) present. A port source is named by
   branch and full SHA as a source only, with the current `main` as base.
   When a step's work allows 2 routes, its stop condition tests each.
+  A test that a document matches output compares it to what the command
+  itself prints, never to the package's rendering, which the command's
+  reporter may change.
   An order test lists the expected IDs written
   out, and a read-failure test keeps the file in place.
   A check's fix is an action that can change the condition it reports;

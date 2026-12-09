@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-08",
+  "scope": "docs/plans/0001-doctor.md",
+  "correction": "TestDoctorSpecTextExample compared the spec's text example to the report's own text form, which passes even when the command's reporter adds indentation (the original review's indentation point). It now runs the command on a deterministic fixture and compares its standard output byte for byte: no leading space on a status line, exactly 2 before fix:.",
+  "evidence": "frostyard/intuneme#343 owner re-review 1 at 131e0ec25d190126d2d9700d604fbfcf4100a2a6, Not ready with 1 blocking point",
+  "promoted_to": "AGENTS.md"
+}
