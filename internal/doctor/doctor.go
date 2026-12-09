@@ -493,6 +493,11 @@ func (e *evaluator) unsafeHelperProblem(path string) string {
 func (e *evaluator) checkHelpers() {
 	const id = "host.helpers"
 	var failParts, warnParts []string
+	// A rule this user may not stat is unverified, not a fault: on a standard
+	// host /etc/sudoers.d is 0750 root:root, so every normal user gets EACCES.
+	// It never turns a pass into one, and an independent problem keeps its own
+	// status and fix; the message names the rule either way.
+	var unchecked string
 	for _, path := range []string{helperPath, machineHelperPath} {
 		if problem := e.unsafeHelperProblem(path); problem != "" {
 			failParts = append(failParts, problem)
@@ -517,13 +522,16 @@ func (e *evaluator) checkHelpers() {
 			mismatched = true
 		}
 	}
-	switch status, message := e.sudoersRuleState(); status {
-	case Fail:
+	switch state, message := e.sudoersRuleState(); state {
+	case ruleAbsent, ruleOther:
 		failParts = append(failParts, message)
-	case Warn:
-		warnParts = append(warnParts, message)
+	case ruleUnreadable:
+		unchecked = message
 	}
 	parts := append(append([]string{}, failParts...), warnParts...)
+	if unchecked != "" {
+		parts = append(parts, unchecked)
+	}
 	switch {
 	case len(failParts) > 0:
 		e.add(id, Fail, strings.Join(parts, "; "), "intuneme start")
@@ -533,6 +541,8 @@ func (e *evaluator) checkHelpers() {
 			fix = fmt.Sprintf("intuneme start --root %s", e.opts.Root)
 		}
 		e.add(id, Warn, strings.Join(parts, "; "), fix)
+	case unchecked != "":
+		e.add(id, Skip, unchecked, manualRuleCheck(sudoersRulePath))
 	default:
 		e.add(id, Pass, "both helpers and the sudoers rule are installed for this root", "")
 	}
@@ -555,24 +565,42 @@ func (e *evaluator) helperMismatch(helperCfg *nshelper.Config) string {
 		helperCfg.Machine, helperRootfs, helperCfg.UID, e.cfg.MachineName, e.resolvedRootfs, e.cfg.HostUID)
 }
 
-// sudoersRuleState reports the rule present, absent or unreadable by this user;
-// an absent rule fails, an unreadable one only warns.
-func (e *evaluator) sudoersRuleState() (Status, string) {
+// ruleFileState is what the stat of a rule file said.
+type ruleFileState int
+
+const (
+	rulePresent ruleFileState = iota
+	ruleUnreadable
+	ruleAbsent
+	ruleOther
+)
+
+// manualRuleCheck is the fix for a rule this user may not stat: a manual check,
+// labeled as one, that shows the file exists and nothing more. Doctor never
+// runs it and never runs itself as another user.
+func manualRuleCheck(path string) string {
+	return fmt.Sprintf("verify by hand: sudo test -f %s (shows the file exists; not that sudo or polkit loads it)", path)
+}
+
+// sudoersRuleState reports the rule present, unreadable by this user, absent or
+// otherwise unusable; an absent rule fails, an unreadable one is a skip unless a
+// problem found independently keeps its own status.
+func (e *evaluator) sudoersRuleState() (ruleFileState, string) {
 	info, err := e.opts.Stat(sudoersRulePath)
 	if err != nil {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			return Fail, fmt.Sprintf("sudoers rule %s is missing", sudoersRulePath)
+			return ruleAbsent, fmt.Sprintf("sudoers rule %s is missing", sudoersRulePath)
 		case errors.Is(err, fs.ErrPermission):
-			return Warn, fmt.Sprintf("sudoers rule %s could not be read: %v", sudoersRulePath, err)
+			return ruleUnreadable, fmt.Sprintf("sudoers rule %s could not be checked by this user: %v", sudoersRulePath, err)
 		default:
-			return Fail, fmt.Sprintf("cannot stat sudoers rule %s: %v", sudoersRulePath, err)
+			return ruleOther, fmt.Sprintf("cannot stat sudoers rule %s: %v", sudoersRulePath, err)
 		}
 	}
 	if !info.Mode().IsRegular() {
-		return Fail, fmt.Sprintf("sudoers rule %s is not a regular file", sudoersRulePath)
+		return ruleOther, fmt.Sprintf("sudoers rule %s is not a regular file", sudoersRulePath)
 	}
-	return Pass, ""
+	return rulePresent, ""
 }
 
 // checkPolkit reports the polkit rule; one this user may not read is a skip.
@@ -585,7 +613,7 @@ func (e *evaluator) checkPolkit() {
 			e.add(id, Fail, fmt.Sprintf("polkit rule %s is missing", polkitRulePath), "intuneme start")
 		case errors.Is(err, fs.ErrPermission):
 			e.add(id, Skip, fmt.Sprintf("polkit rule %s could not be read: %v", polkitRulePath, err),
-				"run `intuneme doctor` as a user that may read /etc/polkit-1/rules.d")
+				manualRuleCheck(polkitRulePath))
 		default:
 			e.add(id, Fail, fmt.Sprintf("cannot stat polkit rule %s: %v", polkitRulePath, err), "intuneme start")
 		}
