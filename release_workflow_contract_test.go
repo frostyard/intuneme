@@ -326,12 +326,11 @@ func TestWorkflowGoVersionFromGoMod(t *testing.T) {
 // 41258966652). A queued run must not cancel the run in progress, which can
 // be midway through its uploads. Snapshots publish only after a push to
 // main, so the job runs only after a successful Tests run that a push
-// started: the branches filter matches the head branch, so a pull request
-// run can match the trigger too. Only such a completion may join the shared
-// group: GitHub cancels an older pending run when a newer one queues, and
-// any other completion skips its job, so it must not replace a pending run
-// that would publish. Both strings are compared whole, so a dropped clause or
-// a weakened operator fails.
+// started. Only such a completion may join the shared group: GitHub cancels
+// an older pending run when a newer one queues, and any other completion
+// skips its job, so it must not replace a pending run that would publish.
+// Both strings are compared whole, so a dropped clause or a weakened
+// operator fails.
 func TestSnapshotWorkflowRunsOneAtATime(t *testing.T) {
 	wf := readWorkflow(t, ".github/workflows/snapshot.yml")
 	const wantGroup = "${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && 'snapshot-dev' || format('snapshot-skip-{0}', github.run_id) }}"

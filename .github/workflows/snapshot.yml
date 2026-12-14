@@ -16,8 +16,8 @@ permissions: {}
 # `422 already_exists`. One group runs them in order. A queued run must not
 # cancel the run in progress: that run can stop midway through its uploads.
 # Only a successful Tests completion from a push joins the shared group. Any
-# other completion (a failed run, or a pull request run) gets a group of its
-# own, so its skipped run cannot replace a pending real one.
+# other completion gets a group of its own, so its skipped run cannot replace
+# a pending real one.
 concurrency:
   group: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && 'snapshot-dev' || format('snapshot-skip-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -30,8 +30,7 @@ jobs:
       id-token: write
       attestations: write
     # Publish snapshots only after a push to main: the Tests run must have
-    # succeeded and a push must have started it. The branches filter matches
-    # the head branch, so a pull request run can match the trigger too.
+    # succeeded and a push must have started it.
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
     steps:
       - name: Checkout
