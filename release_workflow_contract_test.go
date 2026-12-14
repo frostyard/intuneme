@@ -324,19 +324,24 @@ func TestWorkflowGoVersionFromGoMod(t *testing.T) {
 // TestSnapshotWorkflowRunsOneAtATime keeps parallel snapshot runs from racing
 // on the assets of the rolling `dev` prerelease (422 already_exists, run
 // 41258966652). A queued run must not cancel the run in progress, which can
-// be midway through its uploads. Only a successful Tests completion may join
-// the shared group: GitHub cancels an older pending run when a newer one
-// queues, and the run of a failed completion skips its job, so it must not
-// replace a pending run that would publish.
+// be midway through its uploads. Snapshots publish only after a push to
+// main, so the job runs only after a successful Tests run that a push
+// started: the branches filter matches the head branch, so a pull request
+// run can match the trigger too. Only such a completion may join the shared
+// group: GitHub cancels an older pending run when a newer one queues, and
+// any other completion skips its job, so it must not replace a pending run
+// that would publish. Both strings are compared whole, so a dropped clause or
+// a weakened operator fails.
 func TestSnapshotWorkflowRunsOneAtATime(t *testing.T) {
 	wf := readWorkflow(t, ".github/workflows/snapshot.yml")
-	const wantGroup = "${{ github.event.workflow_run.conclusion == 'success' && 'snapshot-dev' || format('snapshot-skip-{0}', github.run_id) }}"
+	const wantGroup = "${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && 'snapshot-dev' || format('snapshot-skip-{0}', github.run_id) }}"
 	if wf.Concurrency.Group != wantGroup {
 		t.Errorf("snapshot concurrency group = %q, want %q", wf.Concurrency.Group, wantGroup)
 	}
+	const wantIf = "${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}"
 	for name, job := range wf.Jobs {
-		if job.If != "${{ github.event.workflow_run.conclusion == 'success' }}" {
-			t.Errorf("snapshot job %s if = %q, want it to run only after a successful Tests run", name, job.If)
+		if job.If != wantIf {
+			t.Errorf("snapshot job %s if = %q, want %q: publish snapshots only after a successful Tests run from a push to main", name, job.If, wantIf)
 		}
 	}
 	if v := wf.Concurrency.CancelInProgress.Value; v != "false" {
