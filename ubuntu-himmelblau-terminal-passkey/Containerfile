@@ -21,6 +21,14 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 
 COPY ubuntu-himmelblau/system_files /
 
+RUN cd /usr/lib/systemd/system && \
+    unit=himmelblaud.service && \
+    grep -Fx 'LoadCredentialEncrypted=hsm-pin:/var/lib/himmelblaud/hsm-pin-nopcr.enc' "$unit" && \
+    grep -Fx 'Environment=HIMMELBLAU_HSM_PIN_PATH=%d/hsm-pin' "$unit" && \
+    grep -Fx 'Requires=himmelblaud.socket himmelblaud-tasks.socket himmelblaud-broker.socket' "$unit" && \
+    grep -Fx 'Sockets=himmelblaud.socket himmelblaud-tasks.socket himmelblaud-broker.socket' "$unit" && \
+    test -s himmelblaud.socket && test -s himmelblaud-tasks.socket && test -s himmelblaud-broker.socket
+
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     test "$(cat /usr/share/intuneme/himmelblau-terminal-passkey-source)" = "$(cat /ctx/source-ref)" && \
     test -x /usr/bin/pamtester && \

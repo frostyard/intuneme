@@ -85,7 +85,12 @@ if ! grep -q "should_render_terminal_qr" "$source_dir/src/pam/src/pam/mod.rs"; t
 fi
 make -C "$source_dir" dockerfiles
 python3 "$source_dir/src/common/scripts/gen_param_code.py" --gen-man --man-output "$source_dir/man/man5/himmelblau.conf.5"
-make -C "$source_dir" deb-servicefiles
+# Target Ubuntu 26.04's systemd. Host detection falls back to 239 without
+# systemctl, omitting both encrypted HSM credentials and socket activation.
+python3 "$source_dir/scripts/gen_servicefiles.py" \
+  --out-dir "$source_dir/platform/debian" \
+  --assume-version 259 \
+  --orchestrator-apparmor-profile himmelblau-orchestrator-container
 
 builder_image="intuneme-himmelblau-builder:${source_ref:0:12}"
 "$container_tool" build --pull -t "$builder_image" -f "$source_dir/images/Dockerfile.ubuntu26.04" "$source_dir"
