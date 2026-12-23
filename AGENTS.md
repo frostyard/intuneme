@@ -116,6 +116,11 @@ still apply.
 
 The terminal-passkey local-image helper builds the unchunked `builder` target and supports Docker Buildx with `--load`, Podman, or Buildah. Its Containerfile's chunkah/OCI-archive stages are not used by this helper; the terminal-passkey image is not published.
 
+Generate terminal-passkey Debian units for the image's systemd (259 on Ubuntu
+26.04), never the build host's. Recheck `--assume-version` on base upgrades.
+Keep the installed-unit checks for encrypted HSM PIN delivery and socket
+activation: the fork's 239 fallback omits both even when socket files exist.
+
 `recreate` backs up Himmelblau's protected `DynamicUser` state before deleting the rootfs. When host-side inspection of the encrypted HSM PIN returns permission denied, retry through `sudo`. With `credential.secret`, require a valid regular `/etc/machine-id`; verify both files are regular and byte-for-byte equal at backup and restore. Retain the sensitive recovery backup after successful restore and report its path, so a first-boot failure cannot discard the only usable credentials. The user removes it only after confirming normal PIN login.
 
 During initial Himmelblau provisioning, set `apply_policy` and `enable_passwordless_qr_bluetooth` to `true`; when installing a saved config, default each to `true` if missing or commented, but preserve an explicit `false` opt-out. The terminal QR flow still requires the terminal-passkey image and host BlueZ proxy prerequisites.

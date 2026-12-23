@@ -79,6 +79,9 @@ Podman, Buildah, or Docker Buildx. Docker Buildx loads the unchunked `builder`
 target into the local Docker image store; Podman/Buildah use the same target.
 The local helper uses this target directly; intuneme does not pull or publish
 a hosted terminal-passkey image.
+It generates service files for Ubuntu 26.04's systemd 259 even on a host
+without systemd. The build rejects a daemon unit missing encrypted HSM PIN
+delivery or socket activation.
 
 ```bash
 ./ubuntu-himmelblau-terminal-passkey/build_files/build-local-image \

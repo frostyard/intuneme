@@ -129,6 +129,16 @@ source patches. The fork broker includes
 [WorkIQ hint and redirect handling, silent token reuse and native error diagnostics](../../ubuntu-himmelblau-terminal-passkey/README.md)
 on top of upstream UID-scoped account resolution;
 using the nightly broker with only a fork daemon/PAM would omit that fix.
+
+`build-pam-package` calls the fork's `scripts/gen_servicefiles.py` with
+`--assume-version 259` for Ubuntu 26.04 and the Debian orchestrator AppArmor
+profile. The fork's `deb-servicefiles` target probes the build host and falls
+back to systemd 239 if detection fails. That output can still package the
+checked-in sockets without wiring them into the daemon. The `builder` stage
+requires the installed `himmelblaud.service` to load `hsm-pin-nopcr.enc` via
+`LoadCredentialEncrypted`, select `%d/hsm-pin` via `HIMMELBLAU_HSM_PIN_PATH`,
+and require and consume the installed daemon, task and broker socket units.
+
 Local image builds can
 choose another HTTPS repository and Git ref through
 `build-local-image --source-repo ... --source-ref ...`. The package build

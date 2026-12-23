@@ -228,6 +228,21 @@ Common issues and solutions. Click an item to expand it.
     before resetting local enrollment; deleting only the PIN does not repair
     the existing HSM-protected database.
 
+??? question "Himmelblau reports `Generated new HSM pin` and `Aes256GcmDecrypt` after recreate"
+    **Keep the recovery backup and do not clear the cache database.** If
+    `himmelblau-hsm-pin-init.service` reports that the encrypted credential
+    is valid but the daemon generates a new PIN, check `systemctl cat
+    himmelblaud.service` inside the container. Older local terminal-passkey
+    builds could omit `LoadCredentialEncrypted=` and
+    `Environment=HIMMELBLAU_HSM_PIN_PATH=%d/hsm-pin` when the build host
+    lacked systemd tools. The daemon then cannot use the restored PIN.
+
+    If those lines are missing, rebuild the local image with the current
+    helper and [recreate using that image](user-guide/upgrading.md).
+    Keep the backup until normal Hello PIN sign-in works. If the initializer
+    itself cannot decrypt the credential, follow the key and machine ID
+    recovery steps above instead.
+
 ??? question "Himmelblau fails with `STATE_DIRECTORY` or `File exists` after recreate"
     The daemon uses private DynamicUser state, while its root HSM initializer
     accesses `/var/lib/himmelblaud`. That public path must link to

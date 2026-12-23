@@ -491,6 +491,10 @@ All shell commands go through the `runner.Runner` interface (`internal/runner/`)
 The terminal-passkey `build-local-image` helper targets the unchunked builder
 stage and can load it with Docker Buildx (`--load`), Podman, or Buildah. The
 variant is local-build-only and is not published by the hosted image workflow.
+The package helper generates units for the target systemd, not the host.
+The image checks that `himmelblaud.service` loads the encrypted HSM PIN and
+uses all three sockets. Without the credential directives the daemon can
+generate a different PIN even when the initializer validates the restored one.
 The session broker package must come from the same pin: it adapts WorkIQ
 username hints, the default redirect and native token errors (`tag` and
 `errorCode`). To avoid repeated PRT exchanges during WorkIQ startup, the
