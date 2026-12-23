@@ -24,11 +24,17 @@ For WorkIQ only, the broker maps its default
 redirect to the registered
 `ms-appx-web://microsoft.aad.brokerplugin/ba081686-5d24-4bc6-a0d6-d034ecffed87`
 redirect for PRT exchange, avoiding `AADSTS50011`; custom redirects are preserved.
-Legacy token errors include the native runtime's required diagnostic `tag`
-without changing their failure status or context. Scopes, Entra consent/policies,
-and PIN authentication are unchanged; no browser workaround or host-side
-WorkIQ wrapper is needed. Downstream consent or policy failures still fail
-authentication.
+During MCP startup, repeated silent WorkIQ requests can trigger Entra's
+request-loop protection (`AADSTS50196`). The session broker reuses one
+successful bearer response in memory for matching requests to
+`api://workiq.svc.cloud.microsoft/.default`. It checks the daemon's UID-scoped
+account on every lookup and stops reuse after five minutes or one minute
+before expiry, whichever comes first. Interactive requests, forced refreshes,
+claims challenges and proof-of-possession requests bypass reuse.
+Legacy token errors supply missing numeric `tag` and `errorCode` fields so
+WorkIQ can report the failure without changing its status or context.
+PIN authentication and Entra consent and policy checks still apply.
+
 After PIN creation, a decoupled local Hello key validates the cached PRT
 online. If that exchange fails with an Edge-client token-acquisition error
 (including `AADSTS530003`), the daemon retries with the default client, just
@@ -129,8 +135,8 @@ resolve the requested Git ref to a commit and embed that commit in the image.
 Review the source before selecting a different branch or updating the pin.
 
 The pinned fork includes Rust regression tests. In a checkout of that commit, run
-`cargo test -p broker` for WorkIQ hint validation, redirect mapping, and
-native token error compatibility, and
+`cargo test -p broker` for WorkIQ hint validation, redirect mapping,
+silent token reuse and native token error compatibility, and
 `cargo test -p himmelblau_unix_common retry_edge_prt_exchange`.
 The durable-renewal regressions are
 `cargo test -p himmelblau_unix_common pin_renewal_`.

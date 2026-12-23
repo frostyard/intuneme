@@ -101,8 +101,10 @@ and including the cached-PRT client fallback and durable decoupled-Hello PRT
 renewal during online PAM/broker PIN unlock. Intuneme applies no local source
 patches. When changing the pin, read the
 [WorkIQ compatibility contract](ubuntu-himmelblau-terminal-passkey/README.md):
-keep upstream UID-scoped account resolution and check whether the remaining
-hint, redirect, and error adapters are still needed.
+keep upstream UID-scoped account resolution and check whether the hint,
+redirect, silent token reuse and native error adapters are still needed.
+Keep WorkIQ token reuse in the session broker, not the host proxy. Recheck
+the daemon account on every hit; never reuse a failure or a challenged request.
 The standard
 Himmelblau image continues to use signed upstream packages. The fallback
 retries Edge-client acquisition errors with the default client while

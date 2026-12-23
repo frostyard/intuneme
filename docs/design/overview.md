@@ -491,10 +491,13 @@ All shell commands go through the `runner.Runner` interface (`internal/runner/`)
 The terminal-passkey `build-local-image` helper targets the unchunked builder
 stage and can load it with Docker Buildx (`--load`), Podman, or Buildah. The
 variant is local-build-only and is not published by the hosted image workflow.
-The session broker package must come from the same pin: the WorkIQ username
-hint and default redirect adapters, and native token error compatibility, run
-there around upstream UID-scoped account resolution and daemon token
-acquisition. Custom redirects and PIN/Entra checks remain unchanged; see the
+The session broker package must come from the same pin: it adapts WorkIQ
+username hints, the default redirect and native token errors (`tag` and
+`errorCode`). To avoid repeated PRT exchanges during WorkIQ startup, the
+broker, not intuneme's D-Bus proxy, can reuse one successful silent response
+in memory after rechecking the daemon's UID-scoped account. This cache is
+separate from PRT renewal and disappears on broker restart. Custom redirects
+and PIN/Entra checks remain unchanged; see the
 [variant guide](../../ubuntu-himmelblau-terminal-passkey/README.md).
 
 Both registered and decoupled Hello-key cached-PRT validation share the
