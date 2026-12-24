@@ -249,8 +249,8 @@ func TestStartColdBootWithoutProxyEnablesLingerFirst(t *testing.T) {
 // The fake verifies the user-helper call, not namespace entry or a live timer.
 // The script tests in internal/provision exercise the gate and timer ordering.
 func TestStartColdBootComplianceWithoutProxy(t *testing.T) {
-	for _, pending := range []bool{false, true} {
-		t.Run(fmt.Sprintf("pending=%t", pending), func(t *testing.T) {
+	for _, reason := range []string{"", "no usable Wayland or local X11 display in the container", "the login keyring is not unlocked"} {
+		t.Run(fmt.Sprintf("reason=%q", reason), func(t *testing.T) {
 			root := startRoot(t, "host_uid = 1234\nhost_user = 'alice'\n")
 			rec := useInitTestReporter(t)
 			mockLaunchInstall(t)
@@ -269,8 +269,8 @@ func TestStartColdBootComplianceWithoutProxy(t *testing.T) {
 					!strings.HasSuffix(script, "\nexec /usr/local/bin/intuneme-session-setup --check-in") || strings.Contains(script, "nohup") {
 					t.Fatalf("not a user-session-only invocation: %q", script)
 				}
-				if pending {
-					return []byte("no usable Wayland or local X11 display in the container"), fmt.Errorf("exit status 1")
+				if reason != "" {
+					return []byte(reason), fmt.Errorf("exit status 1")
 				}
 				return nil, nil
 			}
@@ -284,8 +284,7 @@ func TestStartColdBootComplianceWithoutProxy(t *testing.T) {
 				t.Error("start opened a login shell without a proxy")
 			}
 			got := strings.Join(rec.warnings, "\n")
-			if pending != strings.Contains(got, "Compliance check-in is pending:") ||
-				pending && !strings.Contains(got, "no usable Wayland or local X11 display") {
+			if (reason != "") != strings.Contains(got, "Compliance check-in is pending:") || !strings.Contains(got, reason) {
 				t.Errorf("unexpected warnings: %q", got)
 			}
 		})

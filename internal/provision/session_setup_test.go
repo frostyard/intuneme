@@ -340,7 +340,7 @@ func TestSessionSetupTouchesAgentGateFile(t *testing.T) {
 func TestSessionSetupCheckIn(t *testing.T) {
 	for _, tc := range []struct {
 		name, desktop, activation, timer, wantErr string
-		wantGate                                  bool
+		wantGate, locked, priorTimer, priorUnlock bool
 	}{
 		{name: "Wayland", desktop: "wayland", wantGate: true},
 		{name: "X11", desktop: "X7", wantGate: true},
@@ -349,10 +349,26 @@ func TestSessionSetupCheckIn(t *testing.T) {
 		{name: "no X authority", desktop: "X8", wantErr: "no usable Wayland or local X11 display"},
 		{name: "D-Bus update fails", desktop: "wayland", activation: "exit 1", wantErr: "could not set the D-Bus activation environment"},
 		{name: "timer skipped", desktop: "wayland", timer: "exit 0", wantGate: true, wantErr: "timer did not become active"},
+		{name: "unlock fails", desktop: "wayland", locked: true, wantErr: "the login keyring is not unlocked"},
+		{name: "earlier session left timer active and keyring locked", desktop: "wayland", locked: true, priorTimer: true, wantGate: true, wantErr: "the login keyring is not unlocked"},
+		{name: "earlier unlock marker but keyring now locked", desktop: "wayland", locked: true, priorTimer: true, priorUnlock: true, wantGate: true, wantErr: "the login keyring is not unlocked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newSessionSetupEnv(t, true, true)
+			e := newSessionSetupEnv(t, true, !tc.locked)
 			e.checkIn = true
+			seed := func(path string) {
+				t.Helper()
+				if err := os.WriteFile(path, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.priorTimer {
+				seed(e.env)
+				seed(filepath.Join(e.runtime, "timer-active"))
+			}
+			if tc.priorUnlock {
+				seed(e.marker)
+			}
 			if tc.desktop != "" {
 				s, err := net.Listen("unix", filepath.Join(e.runtime, tc.desktop))
 				if err != nil {
@@ -398,11 +414,18 @@ esac`)
 				t.Errorf("gate exists = %v, want %v", e.envFileExists(), tc.wantGate)
 			}
 			wantStarts := 0
-			if tc.wantGate {
+			if tc.wantGate && !tc.priorTimer {
 				wantStarts = 1
 			}
-			if got := strings.Count(e.readLog(t), "start intune-agent.timer"); got != wantStarts {
+			calls := e.readLog(t)
+			if got := strings.Count(calls, "start intune-agent.timer"); got != wantStarts {
 				t.Errorf("timer start calls = %d, want %d", got, wantStarts)
+			}
+			if tc.locked {
+				wantAttempt := !tc.priorUnlock
+				if strings.Contains(calls, "keyring unlock attempt 1 of 3 failed") != wantAttempt {
+					t.Errorf("want unlock failure log %v; calls: %q", wantAttempt, calls)
+				}
 			}
 			if tc.wantErr == "" && err == nil {
 				first := e.readLog(t)

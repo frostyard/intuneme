@@ -23,12 +23,19 @@ export XDG_RUNTIME_DIR
 : "${DBUS_SESSION_BUS_ADDRESS:=unix:path=${XDG_RUNTIME_DIR}/bus}"
 export DBUS_SESSION_BUS_ADDRESS
 
+_keyring_locked() {
+    busctl --user get-property org.freedesktop.secrets \
+        /org/freedesktop/secrets/collection/login \
+        org.freedesktop.Secret.Collection Locked 2>/dev/null
+}
+
 _check_in=false
 # The profile sources this script: a login shell's arguments are not ours.
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = "--check-in" ]; then
     _check_in=true
     if [ -f "$XDG_RUNTIME_DIR/intuneme-session-env" ] &&
-       systemctl -q --user is-active intune-agent.timer 2>/dev/null; then
+       systemctl -q --user is-active intune-agent.timer 2>/dev/null &&
+       [ "$(_keyring_locked)" = "b false" ]; then
         exit 0
     fi
 fi
@@ -131,13 +138,18 @@ if [ -n "$_set_vars" ]; then
         # run, activate the broker without DISPLAY, and the broker would die.
         # ConditionPathExists=%t/intuneme-session-env holds the timer back until
         # this script has pushed the environment and touched the file below.
-        if [ -S "$XDG_RUNTIME_DIR/bus" ] && touch "$XDG_RUNTIME_DIR/intuneme-session-env" 2>/dev/null; then
+        if [ -S "$XDG_RUNTIME_DIR/bus" ]; then
             _session_env_ready=true
+            # Login/app sessions keep their existing timing. App-free check-in
+            # writes the gate only after verifying the keyring below.
+            if ! "$_check_in"; then
+                touch "$XDG_RUNTIME_DIR/intuneme-session-env" 2>/dev/null || :
+            fi
         fi
     fi
 fi
 if "$_check_in" && ! "$_session_env_ready"; then
-    echo "could not set the D-Bus activation environment and open the timer gate" >&2
+    echo "could not set the D-Bus activation environment" >&2
     exit 1
 fi
 
@@ -174,12 +186,6 @@ _keyring_attempts_file="/tmp/.intuneme-keyring-unlock-attempts"
 _keyring_max_attempts=3
 
 _intuneme_log() { echo "intuneme-session-setup: $*" >&2; logger -t intuneme-session-setup -- "$*" 2>/dev/null || :; }
-
-_keyring_locked() {
-    busctl --user get-property org.freedesktop.secrets \
-        /org/freedesktop/secrets/collection/login \
-        org.freedesktop.Secret.Collection Locked 2>/dev/null
-}
 
 if [ ! -f "$_keyring_marker" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
     (
@@ -266,6 +272,19 @@ if [ ! -f "$_keyring_marker" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
             fi
         fi
     ) 9>"$XDG_RUNTIME_DIR/intuneme-keyring.lock"
+fi
+
+if "$_check_in"; then
+    # A marker can outlive an unlocked daemon. Verify the live collection even
+    # if a previous session ran the existing unlock block or started the timer.
+    if [ "$(_keyring_locked)" != "b false" ]; then
+        echo "the login keyring is not unlocked" >&2
+        exit 1
+    fi
+    if ! touch "$XDG_RUNTIME_DIR/intuneme-session-env" 2>/dev/null; then
+        echo "could not open the timer gate" >&2
+        exit 1
+    fi
 fi
 
 # Start the intune agent timer if it isn't already running.

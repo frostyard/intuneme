@@ -103,7 +103,7 @@ cosign sign -y --key env://COSIGN_PRIVATE_KEY --new-bundle-format=false ghcr.io/
 
 ## Profile Script
 
-The container image works in concert with `internal/provision/intuneme-session-setup.sh` (embedded in the Go binary as `/usr/local/bin/intuneme-session-setup`, written to the rootfs by `provision.InstallSessionScripts`, and reinstalled by every `intuneme start`). `/etc/profile.d/intuneme.sh` sources it on a login shell, and `nspawn.Exec()` runs it on the nsenter launch path, so both session entries behave the same. It runs these steps on every session entry:
+The container image works in concert with `internal/provision/intuneme-session-setup.sh` (embedded in the Go binary as `/usr/local/bin/intuneme-session-setup`, written to the rootfs by `provision.InstallSessionScripts`, and reinstalled by every `intuneme start`). `/etc/profile.d/intuneme.sh` sources it on a login shell, and `nspawn.Exec()` runs it on the nsenter launch path. With no proxies, a cold `intuneme start` runs it as the container user with `--check-in` instead of opening a login session. These paths share the following steps:
 
 1. Reads host DISPLAY from `/etc/intuneme-host-display`, extends PATH with Intune and Azure VPN bins
 2. Sets accessibility env vars (`NO_AT_BRIDGE=1`, `GTK_A11Y=none`) — also present in `/etc/environment` for non-login contexts
@@ -119,7 +119,7 @@ The container image works in concert with `internal/provision/intuneme-session-s
    - Restarts only `microsoft-identity-device-broker.service` (system, through the polkit rule). The user-session broker is D-Bus-activated and not a unit, so it re-activates with the new environment
    - Caps the unlock at 3 attempts per boot (counter in `/tmp/.intuneme-keyring-unlock-attempts` — `/tmp` is tmpfs, so it resets at boot). A failed attempt logs `keyring unlock attempt N of 3 failed` to stderr and to the journal (`logger -t intuneme-session-setup`); at the limit the script stops retrying for that boot and logs the recovery command. Before the limit, every app launch and shell login would otherwise pay a `pkill` plus about 2 s of sleep. A verified unlock removes the counter
    - Holds an `flock` on `$XDG_RUNTIME_DIR/intuneme-keyring.lock` for the whole block, so concurrent session entries cannot both read the counter and both attempt the unlock. The block runs in a subshell, so the `exit` calls cannot close a login shell that sourced the script. The counter is written to a temp file and moved into place, so a concurrent reader never sees a partial file
-8. Touches `$XDG_RUNTIME_DIR/intuneme-session-env` once `dbus-update-activation-environment` has succeeded and the session bus exists, then starts the `intune-agent` timer for compliance checks if not already active. The timer's condition (see above) is why the agent cannot run before this point
+8. Touches `$XDG_RUNTIME_DIR/intuneme-session-env` once `dbus-update-activation-environment` has succeeded and the session bus exists, then starts `intune-agent.timer` for compliance checks if not already active. `--check-in` also requires the live login collection to be unlocked before touching the gate or reporting success, even if the timer was already started by another session. The timer's condition (see above) is why the agent cannot run before the gate opens
 
 ## Broker restart authorization
 
