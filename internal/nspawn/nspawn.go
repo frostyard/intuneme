@@ -135,7 +135,8 @@ func findXAuthority(uid int) string {
 }
 
 // displayMarkerPath is the container-side path where the host DISPLAY value is stored.
-// Written by the CLI before boot; read by intuneme-profile.sh and the broker service.
+// Written by the CLI before boot; read by the launch prologue, session setup,
+// and the broker service.
 const displayMarkerPath = "etc/intuneme-host-display"
 
 // HostDisplay returns the host's DISPLAY value, falling back to ":0".
@@ -191,9 +192,9 @@ const defaultWaylandSocket = "wayland-0"
 // The name is not fixed. Compositors number their socket by the first free
 // slot, so Mutter typically lands on wayland-0 while Sway and Hyprland
 // commonly use wayland-1. Assuming wayland-0 means the bind is silently
-// skipped on those sessions, /run/host-wayland never appears in the
-// container, and the session script leaves WAYLAND_DISPLAY unset — so Edge
-// fails to connect to any compositor and GTK apps fall back to X11.
+// skipped on those sessions and /run/host-wayland never appears in the
+// container. The launch prologue leaves WAYLAND_DISPLAY unset, so the Edge
+// wrapper keeps DISPLAY for X11 instead of forcing Wayland.
 //
 // $WAYLAND_DISPLAY is the authoritative answer. Per the Wayland protocol it
 // holds either a socket name relative to $XDG_RUNTIME_DIR or an absolute
@@ -505,20 +506,24 @@ fi`, attempts, attempts/5)
 // for foreground stdio servers stdout must carry only JSON-RPC.
 func buildSessionEnvScript(uid int) string {
 	uidStr := fmt.Sprintf("%d", uid)
-	display := HostDisplay()
 	return fmt.Sprintf(
 		`export PATH=%s
-export DISPLAY=%s
+# Use the display recorded by start, not the environment of the caller.
+# The session setup child reads the same marker for the D-Bus broker.
+DISPLAY=:0
+if [ -f /`+displayMarkerPath+` ]; then
+    . /`+displayMarkerPath+`
+fi
+export DISPLAY
 export XAUTHORITY=/run/host-xauthority
-export WAYLAND_DISPLAY=/run/host-wayland
 export PIPEWIRE_REMOTE=/run/host-pipewire
 export PULSE_SERVER=unix:/run/host-pulse
 export XDG_RUNTIME_DIR=/run/user/%s
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus
-# WebRTC (Edge screen sharing) uses the ScreenCast portal only when
-# XDG_SESSION_TYPE is "wayland". intuneme-session-setup below runs as a child
-# process, so its exports do not reach the app: set it here.
+# Export Wayland only with a mounted socket: the Edge wrapper drops DISPLAY
+# when WAYLAND_DISPLAY is set. Screen sharing also needs the session type.
 if [ -S /run/host-wayland ]; then
+    export WAYLAND_DISPLAY=/run/host-wayland
     export XDG_SESSION_TYPE=wayland
 fi
 if [ -d /run/host-nvidia ]; then
@@ -533,7 +538,7 @@ fi
 if [ -x /usr/local/bin/intuneme-session-setup ]; then
     /usr/local/bin/intuneme-session-setup >&2
 fi`,
-		StandardPATH, display, uidStr, uidStr, userBusWaitScript(sessionBusWaitAttempts),
+		StandardPATH, uidStr, uidStr, userBusWaitScript(sessionBusWaitAttempts),
 	)
 }
 
