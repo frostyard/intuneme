@@ -1,6 +1,7 @@
 package nspawn
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -358,20 +359,42 @@ func MachineUnit(r runner.Runner, machine string) (string, error) {
 	return machinectlValue(r, machine, "Unit")
 }
 
+const (
+	complianceSetupTimeout = 45 * time.Second // includes the up-to-30s user-bus wait
+	complianceKillGrace    = 2 * time.Second
+	complianceCallTimeout  = complianceSetupTimeout + complianceKillGrace + 3*time.Second
+)
+
 // PrepareComplianceSession runs only session setup, without a login or an app.
 // The existing helper drops to the configured UID before running the script.
 // Session setup checks for a graphical session before it opens the timer gate.
-func PrepareComplianceSession(r runner.Runner, uid int) error {
-	script := sessionBusEnvScript(uid) + `
-exec /usr/local/bin/intuneme-session-setup --check-in`
-	out, err := r.Run("sudo", buildNsenterArgs(script)...)
+func PrepareComplianceSession(r runner.ContextRunner, uid int) error {
+	// Time out inside the container, as the user who owns the session setup
+	// process. The host deadline also bounds the helper call and output wait.
+	// sudo -n prevents an authentication prompt if setup cannot use the rule.
+	script := complianceSetupScript(uid, complianceSetupTimeout, complianceKillGrace)
+	ctx, cancel := context.WithTimeout(context.Background(), complianceCallTimeout)
+	defer cancel()
+	out, err := r.RunContext(ctx, "sudo", append([]string{"-n"}, buildNsenterArgs(script)...)...)
 	if err != nil {
+		var exit *exec.ExitError
+		if ctx.Err() != nil || errors.Is(err, exec.ErrWaitDelay) ||
+			(errors.As(err, &exit) && (exit.ExitCode() == 124 || exit.ExitCode() == 137)) {
+			return fmt.Errorf("session setup timed out: %w", err)
+		}
 		if msg := strings.TrimSpace(string(out)); msg != "" {
 			return fmt.Errorf("session setup failed: %w: %s", err, msg)
 		}
 		return fmt.Errorf("session setup failed: %w", err)
 	}
 	return nil
+}
+
+func complianceSetupScript(uid int, deadline, grace time.Duration) string {
+	setup := sessionBusEnvScript(uid) + `
+exec /usr/local/bin/intuneme-session-setup --check-in`
+	// GNU timeout accepts fractional seconds, not Go's duration syntax.
+	return fmt.Sprintf("exec /usr/bin/timeout -k %gs %gs /bin/bash -c %s", grace.Seconds(), deadline.Seconds(), ShellQuote(setup))
 }
 
 // Exec runs a command non-interactively inside the container as the given user.

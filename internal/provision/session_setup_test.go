@@ -1,6 +1,7 @@
 package provision
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // sessionSetupEnv runs the embedded session-setup script under bash with every
@@ -146,7 +148,10 @@ func (e *sessionSetupEnv) runScript() (string, error) {
 		if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 			return "", err
 		}
-		cmd = exec.Command("bash", path, "--check-in")
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		cmd = exec.CommandContext(ctx, "bash", path, "--check-in")
+		cmd.WaitDelay = 100 * time.Millisecond
 	} else {
 		cmd = exec.Command("bash", "-c", script)
 	}
@@ -200,7 +205,19 @@ func TestSessionSetupSkipsKeyringWithoutSessionBus(t *testing.T) {
 
 func TestSessionSetupNoMarkerWhenUnlockFails(t *testing.T) {
 	e := newSessionSetupEnv(t, true, false)
+	// Interactive session setup still tries to seed the collection after
+	// an unlock attempt. Only the unattended path skips these operations.
+	stub := `#!/bin/sh
+echo "secret-tool $1" >> "$STUB_LOG"
+[ "$1" = store ]
+`
+	if err := os.WriteFile(filepath.Join(e.dir, "bin", "secret-tool"), []byte(stub), 0755); err != nil {
+		t.Fatal(err)
+	}
 	calls := e.run(t)
+	if !strings.Contains(calls, "secret-tool lookup\nsecret-tool store\n") {
+		t.Errorf("ordinary session setup did not seed the collection:\n%s", calls)
+	}
 	if !strings.Contains(calls, "gnome-keyring-daemon --unlock") {
 		t.Fatalf("unlock not attempted:\n%s", calls)
 	}
@@ -392,6 +409,14 @@ func TestSessionSetupCheckIn(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// A store on the locked login collection would block on an unlock
+			// prompt. Exercise that behavior instead of stubbing store to succeed.
+			writeStub("secret-tool", `echo "secret-tool $1" >> "$STUB_LOG"
+if [ "$1" = store ] && [ ! -f "`+e.unlocked+`" ]; then
+    exec /bin/sleep 3
+fi
+[ "$1" = store ]
+`)
 			writeStub("dbus-update-activation-environment", `echo activation >> "$STUB_LOG"`+"\n"+tc.activation)
 			start := `touch "$XDG_RUNTIME_DIR/timer-active"`
 			if tc.timer != "" {
@@ -418,6 +443,9 @@ esac`)
 				wantStarts = 1
 			}
 			calls := e.readLog(t)
+			if strings.Contains(calls, "secret-tool ") {
+				t.Errorf("unattended setup called prompt-capable secret-tool: %s", calls)
+			}
 			if got := strings.Count(calls, "start intune-agent.timer"); got != wantStarts {
 				t.Errorf("timer start calls = %d, want %d", got, wantStarts)
 			}

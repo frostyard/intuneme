@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,6 +37,9 @@ func (r *startSecurityRunner) Run(name string, args ...string) ([]byte, error) {
 		return []byte(r.failOutput), fmt.Errorf("injected failure")
 	}
 	return nil, nil
+}
+func (r *startSecurityRunner) RunContext(_ context.Context, name string, args ...string) ([]byte, error) {
+	return r.Run(name, args...)
 }
 func (r *startSecurityRunner) RunAttached(name string, args ...string) error {
 	_, err := r.Run(name, args...)
@@ -178,10 +183,14 @@ func (r *coldBootRunner) Run(name string, args ...string) ([]byte, error) {
 		}
 		return []byte("intuneme\n"), nil
 	}
-	if r.complianceSetup != nil && name == "sudo" && len(args) > 0 && args[0] == nspawn.NsenterHelperPath {
+	if r.complianceSetup != nil && name == "sudo" && len(args) > 1 && args[1] == nspawn.NsenterHelperPath {
 		return r.complianceSetup(args)
 	}
 	return nil, nil
+}
+
+func (r *coldBootRunner) RunContext(_ context.Context, name string, args ...string) ([]byte, error) {
+	return r.Run(name, args...)
 }
 
 func (r *coldBootRunner) RunAttached(name string, args ...string) error {
@@ -249,7 +258,7 @@ func TestStartColdBootWithoutProxyEnablesLingerFirst(t *testing.T) {
 // The fake verifies the user-helper call, not namespace entry or a live timer.
 // The script tests in internal/provision exercise the gate and timer ordering.
 func TestStartColdBootComplianceWithoutProxy(t *testing.T) {
-	for _, reason := range []string{"", "no usable Wayland or local X11 display in the container", "the login keyring is not unlocked"} {
+	for _, reason := range []string{"", "no usable Wayland or local X11 display in the container", "the login keyring is not unlocked", "session setup timed out"} {
 		t.Run(fmt.Sprintf("reason=%q", reason), func(t *testing.T) {
 			root := startRoot(t, "host_uid = 1234\nhost_user = 'alice'\n")
 			rec := useInitTestReporter(t)
@@ -261,13 +270,17 @@ func TestStartColdBootComplianceWithoutProxy(t *testing.T) {
 				if !r.booted || !strings.Contains(strings.Join(r.commands, "\n"), "/bin/loginctl enable-linger alice") {
 					t.Fatal("session setup ran before boot and linger")
 				}
-				if len(args) != 3 || args[1] != "exec" {
-					t.Fatalf("wanted the existing user helper: %q", args)
+				if len(args) != 4 || args[0] != "-n" || args[2] != "exec" {
+					t.Fatalf("wanted the existing user helper without a sudo prompt: %q", args)
 				}
-				script := args[2]
+				script := args[3]
 				if !strings.Contains(script, "export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1234/bus") ||
-					!strings.HasSuffix(script, "\nexec /usr/local/bin/intuneme-session-setup --check-in") || strings.Contains(script, "nohup") {
+					!strings.HasPrefix(script, "exec /usr/bin/timeout -k 2s 45s /bin/bash -c ") ||
+					!strings.HasSuffix(script, "\nexec /usr/local/bin/intuneme-session-setup --check-in'") || strings.Contains(script, "nohup") {
 					t.Fatalf("not a user-session-only invocation: %q", script)
+				}
+				if reason == "session setup timed out" {
+					return nil, exec.ErrWaitDelay
 				}
 				if reason != "" {
 					return []byte(reason), fmt.Errorf("exit status 1")

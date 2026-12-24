@@ -249,8 +249,10 @@ if [ ! -f "$_keyring_marker" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
         # Force-create the default collection so ReadAlias("default") resolves and the
         # broker can store credentials. A no-op if it already exists. Skipped when
         # the attempt limit is reached: the daemon is not ours then, so this write
-        # would fail anyway.
-        if [ "$_locked" = "b false" ] || [ "$_keyring_attempted" = 1 ]; then
+        # would fail anyway. App-free startup never asks Secret Service to look up or
+        # store a secret: those operations can prompt to unlock a collection,
+        # even if the login collection alone looked unlocked just before this.
+        if ! "$_check_in" && { [ "$_locked" = "b false" ] || [ "$_keyring_attempted" = 1 ]; }; then
             if ! secret-tool lookup _keyring_init _keyring_init >/dev/null 2>&1; then
                 echo "init" | secret-tool store --label="Keyring Init" _keyring_init _keyring_init 2>/dev/null
             fi

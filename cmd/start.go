@@ -39,7 +39,7 @@ var startCmd = &cobra.Command{
 	},
 }
 
-func runStart(r runner.Runner, root string) error {
+func runStart(r runner.ContextRunner, root string) error {
 	cfg, err := config.Load(root)
 	if err != nil {
 		return err
