@@ -233,6 +233,17 @@ Common issues and solutions. Click an item to expand it.
 
     The output should list `/dev/hidraw*` and `/dev/bus/usb/...` entries. If it doesn't, the node exists but every `open()` fails with `Operation not permitted`. Run `intuneme stop && intuneme start` to re-forward the key on the correct scope unit (older intuneme releases guessed the unit name, which changed to `<machine>.scope` on systemd 256+).
 
+??? question "YubiKey sign-in only offers certificate or smart card authentication"
+    The Microsoft identity broker uses a YubiKey only for certificate (smart card) sign-in. Your YubiKey needs a sign-in certificate in a PIV slot; a FIDO2 credential alone will not work.
+
+    With the YubiKey plugged in, open `intuneme shell` and run `ykman`, which is included in the container image:
+
+    ```bash
+    ykman piv info
+    ```
+
+    Check the output for a certificate in a PIV slot. If no certificate is listed, ask your IT administrator how to get the sign-in certificate your organization requires.
+
 ??? question "Edge or the Company Portal asks you to sign in again after a reboot"
     Your credentials live in the container's gnome-keyring, and the keyring has to be unlocked once per boot. Older versions could skip that unlock for the whole boot: if the first launch after `intuneme start` came from the GNOME extension, the container user's session was not running yet, the unlock failed, and the keyring stayed locked. The broker then found no saved account.
 
