@@ -39,7 +39,7 @@ var startCmd = &cobra.Command{
 	},
 }
 
-func runStart(r runner.Runner, root string) error {
+func runStart(r runner.ContextRunner, root string) error {
 	cfg, err := config.Load(root)
 	if err != nil {
 		return err
@@ -151,6 +151,8 @@ func runStart(r runner.Runner, root string) error {
 		rep.Message("[dry-run] Would enable linger for the container user")
 		if sessionBus {
 			rep.Message("[dry-run] Would open a container login session")
+		} else {
+			rep.Message("[dry-run] Would prepare the compliance timer if the graphical session is ready")
 		}
 		if cfg.BrokerProxy {
 			rep.Message("[dry-run] Would start broker proxy")
@@ -301,6 +303,11 @@ func runStart(r runner.Runner, root string) error {
 	}
 
 	if !sessionBus {
+		// Proxies already run session setup through the persistent login below.
+		// Without one, prepare check-in as the container user, not via a login.
+		if err := nspawn.PrepareComplianceSession(r, cfg.HostUID); err != nil {
+			rep.Warning("Compliance check-in is pending: %v. If needed, stop and start Intuneme from your graphical session.", err)
+		}
 		rep.Message("Container is running. Use 'intuneme shell' to connect.")
 		return nil
 	}

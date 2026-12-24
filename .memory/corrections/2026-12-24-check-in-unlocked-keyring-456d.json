@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-24",
+  "scope": "container session setup",
+  "correction": "App-free check-in must verify that the live login keyring is unlocked before opening the timer gate or claiming readiness, including when an earlier session already opened the gate and started the timer.",
+  "evidence": "Blocking review of 18dcb305a44120083ca34183e29f746260ff133b: with a failed unlock, app-free setup returned success and let the timer run with a locked keyring. TestSessionSetupCheckIn covers fresh and previously active timers.",
+  "promoted_to": "AGENTS.md"
+}

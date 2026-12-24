@@ -1,6 +1,7 @@
 package nspawn
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -358,6 +359,44 @@ func MachineUnit(r runner.Runner, machine string) (string, error) {
 	return machinectlValue(r, machine, "Unit")
 }
 
+const (
+	complianceSetupTimeout = 45 * time.Second // includes the up-to-30s user-bus wait
+	complianceKillGrace    = 2 * time.Second
+	complianceCallTimeout  = complianceSetupTimeout + complianceKillGrace + 3*time.Second
+)
+
+// PrepareComplianceSession runs only session setup, without a login or an app.
+// The existing helper drops to the configured UID before running the script.
+// Session setup checks for a graphical session before it opens the timer gate.
+func PrepareComplianceSession(r runner.ContextRunner, uid int) error {
+	// Time out inside the container, as the user who owns the session setup
+	// process. The host deadline also bounds the helper call and output wait.
+	// sudo -n prevents an authentication prompt if setup cannot use the rule.
+	script := complianceSetupScript(uid, complianceSetupTimeout, complianceKillGrace)
+	ctx, cancel := context.WithTimeout(context.Background(), complianceCallTimeout)
+	defer cancel()
+	out, err := r.RunContext(ctx, "sudo", append([]string{"-n"}, buildNsenterArgs(script)...)...)
+	if err != nil {
+		var exit *exec.ExitError
+		if ctx.Err() != nil || errors.Is(err, exec.ErrWaitDelay) ||
+			(errors.As(err, &exit) && (exit.ExitCode() == 124 || exit.ExitCode() == 137)) {
+			return fmt.Errorf("session setup timed out: %w", err)
+		}
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return fmt.Errorf("session setup failed: %w: %s", err, msg)
+		}
+		return fmt.Errorf("session setup failed: %w", err)
+	}
+	return nil
+}
+
+func complianceSetupScript(uid int, deadline, grace time.Duration) string {
+	setup := sessionBusEnvScript(uid) + `
+exec /usr/local/bin/intuneme-session-setup --check-in`
+	// GNU timeout accepts fractional seconds, not Go's duration syntax.
+	return fmt.Sprintf("exec /usr/bin/timeout -k %gs %gs /bin/bash -c %s", grace.Seconds(), deadline.Seconds(), ShellQuote(setup))
+}
+
 // Exec runs a command non-interactively inside the container as the given user.
 // It invokes the privileged helper, which resolves and validates the container
 // leader itself and drops to the configured UID before exec. Requires
@@ -499,27 +538,31 @@ if [ ! -S "$XDG_RUNTIME_DIR/bus" ]; then
 fi`, attempts, attempts/5)
 }
 
+// sessionBusEnvScript configures the local container user bus and waits for it.
+func sessionBusEnvScript(uid int) string {
+	return fmt.Sprintf(`export PATH=%s
+export XDG_RUNTIME_DIR=/run/user/%d
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%d/bus
+%s`, StandardPATH, uid, uid, userBusWaitScript(sessionBusWaitAttempts))
+}
+
 // buildSessionEnvScript returns the shell prologue that initializes a container
 // session the same way an interactive login would: display/audio/D-Bus/keyring.
 // Shared by Exec (background GUI apps) and ExecForeground (stdio servers).
 // Session prologue output is redirected to stderr so it never pollutes stdout:
 // for foreground stdio servers stdout must carry only JSON-RPC.
 func buildSessionEnvScript(uid int) string {
-	uidStr := fmt.Sprintf("%d", uid)
-	return fmt.Sprintf(
-		`export PATH=%s
+	return sessionBusEnvScript(uid) + `
 # Use the display recorded by start, not the environment of the caller.
 # The session setup child reads the same marker for the D-Bus broker.
 DISPLAY=:0
-if [ -f /`+displayMarkerPath+` ]; then
-    . /`+displayMarkerPath+`
+if [ -f /` + displayMarkerPath + ` ]; then
+    . /` + displayMarkerPath + `
 fi
 export DISPLAY
 export XAUTHORITY=/run/host-xauthority
 export PIPEWIRE_REMOTE=/run/host-pipewire
 export PULSE_SERVER=unix:/run/host-pulse
-export XDG_RUNTIME_DIR=/run/user/%s
-export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus
 # Export Wayland only with a mounted socket: the Edge wrapper drops DISPLAY
 # when WAYLAND_DISPLAY is set. Screen sharing also needs the session type.
 if [ -S /run/host-wayland ]; then
@@ -530,16 +573,13 @@ if [ -d /run/host-nvidia ]; then
     export __NV_PRIME_RENDER_OFFLOAD=1
     export __GLX_VENDOR_LIBRARY_NAME=nvidia
 fi
-%s
 # Initialize the session the same way an interactive login would. This is a
 # non-login shell, so /etc/profile.d is never sourced; without this the D-Bus
 # activation environment lacks DISPLAY/XAUTHORITY and the GTK identity broker
 # crashes on activation (Edge can't authenticate), and the keyring stays locked.
 if [ -x /usr/local/bin/intuneme-session-setup ]; then
     /usr/local/bin/intuneme-session-setup >&2
-fi`,
-		StandardPATH, uidStr, uidStr, userBusWaitScript(sessionBusWaitAttempts),
-	)
+fi`
 }
 
 // NsenterHelperDir is the root-owned directory holding the privileged helper.

@@ -1,6 +1,7 @@
 package provision
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // sessionSetupEnv runs the embedded session-setup script under bash with every
@@ -28,6 +30,7 @@ type sessionSetupEnv struct {
 	stick    string
 	unlocked string
 	lock     string
+	checkIn  bool
 }
 
 func newSessionSetupEnv(t *testing.T, withBus, unlockSticks bool) *sessionSetupEnv {
@@ -131,7 +134,27 @@ func (e *sessionSetupEnv) runScript() (string, error) {
 		return "", errors.New("attempts file path not found in session-setup script")
 	}
 	script = replaced
-	cmd := exec.Command("bash", "-c", script)
+	var cmd *exec.Cmd
+	if e.checkIn {
+		// Run the real script in executed (not sourced) mode with isolated
+		// desktop endpoints. Runtime directory and user bus already use e.runtime.
+		script = strings.NewReplacer(
+			"/run/host-wayland", filepath.Join(e.runtime, "wayland"),
+			"/run/host-xauthority", filepath.Join(e.dir, "xauthority"),
+			"/etc/intuneme-host-display", filepath.Join(e.dir, "display"),
+			"/tmp/.X11-unix/", e.runtime+"/",
+		).Replace(script)
+		path := filepath.Join(e.dir, "session-setup")
+		if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+			return "", err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		cmd = exec.CommandContext(ctx, "bash", path, "--check-in")
+		cmd.WaitDelay = 100 * time.Millisecond
+	} else {
+		cmd = exec.Command("bash", "-c", script)
+	}
 	cmd.Env = []string{
 		"PATH=" + filepath.Join(e.dir, "bin") + ":/usr/bin:/bin",
 		"HOME=" + filepath.Join(e.dir, "home"),
@@ -182,7 +205,19 @@ func TestSessionSetupSkipsKeyringWithoutSessionBus(t *testing.T) {
 
 func TestSessionSetupNoMarkerWhenUnlockFails(t *testing.T) {
 	e := newSessionSetupEnv(t, true, false)
+	// Interactive session setup still tries to seed the collection after
+	// an unlock attempt. Only the unattended path skips these operations.
+	stub := `#!/bin/sh
+echo "secret-tool $1" >> "$STUB_LOG"
+[ "$1" = store ]
+`
+	if err := os.WriteFile(filepath.Join(e.dir, "bin", "secret-tool"), []byte(stub), 0755); err != nil {
+		t.Fatal(err)
+	}
 	calls := e.run(t)
+	if !strings.Contains(calls, "secret-tool lookup\nsecret-tool store\n") {
+		t.Errorf("ordinary session setup did not seed the collection:\n%s", calls)
+	}
 	if !strings.Contains(calls, "gnome-keyring-daemon --unlock") {
 		t.Fatalf("unlock not attempted:\n%s", calls)
 	}
@@ -316,6 +351,120 @@ func TestSessionSetupTouchesAgentGateFile(t *testing.T) {
 	withoutBus.run(t)
 	if withoutBus.envFileExists() {
 		t.Error("agent gate file created with no session bus")
+	}
+}
+
+func TestSessionSetupCheckIn(t *testing.T) {
+	for _, tc := range []struct {
+		name, desktop, activation, timer, wantErr string
+		wantGate, locked, priorTimer, priorUnlock bool
+	}{
+		{name: "Wayland", desktop: "wayland", wantGate: true},
+		{name: "X11", desktop: "X7", wantGate: true},
+		{name: "no desktop", wantErr: "no usable Wayland or local X11 display"},
+		{name: "fallback display only", desktop: "X0", wantErr: "no usable Wayland or local X11 display"},
+		{name: "no X authority", desktop: "X8", wantErr: "no usable Wayland or local X11 display"},
+		{name: "D-Bus update fails", desktop: "wayland", activation: "exit 1", wantErr: "could not set the D-Bus activation environment"},
+		{name: "timer skipped", desktop: "wayland", timer: "exit 0", wantGate: true, wantErr: "timer did not become active"},
+		{name: "unlock fails", desktop: "wayland", locked: true, wantErr: "the login keyring is not unlocked"},
+		{name: "earlier session left timer active and keyring locked", desktop: "wayland", locked: true, priorTimer: true, wantGate: true, wantErr: "the login keyring is not unlocked"},
+		{name: "earlier unlock marker but keyring now locked", desktop: "wayland", locked: true, priorTimer: true, priorUnlock: true, wantGate: true, wantErr: "the login keyring is not unlocked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newSessionSetupEnv(t, true, !tc.locked)
+			e.checkIn = true
+			seed := func(path string) {
+				t.Helper()
+				if err := os.WriteFile(path, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.priorTimer {
+				seed(e.env)
+				seed(filepath.Join(e.runtime, "timer-active"))
+			}
+			if tc.priorUnlock {
+				seed(e.marker)
+			}
+			if tc.desktop != "" {
+				s, err := net.Listen("unix", filepath.Join(e.runtime, tc.desktop))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = s.Close() }()
+			}
+			if tc.desktop == "X7" || tc.desktop == "X8" {
+				if err := os.WriteFile(filepath.Join(e.dir, "display"), []byte("DISPLAY=:"+tc.desktop[1:]+".0\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.desktop == "X7" || tc.desktop == "X0" {
+				if err := os.WriteFile(filepath.Join(e.dir, "xauthority"), []byte("cookie"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeStub := func(name, script string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(e.dir, "bin", name), []byte("#!/bin/bash\n"+script), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// A store on the locked login collection would block on an unlock
+			// prompt. Exercise that behavior instead of stubbing store to succeed.
+			writeStub("secret-tool", `echo "secret-tool $1" >> "$STUB_LOG"
+if [ "$1" = store ] && [ ! -f "`+e.unlocked+`" ]; then
+    exec /bin/sleep 3
+fi
+[ "$1" = store ]
+`)
+			writeStub("dbus-update-activation-environment", `echo activation >> "$STUB_LOG"`+"\n"+tc.activation)
+			start := `touch "$XDG_RUNTIME_DIR/timer-active"`
+			if tc.timer != "" {
+				start = tc.timer
+			}
+			// Model the unchanged ConditionPathExists: 'start' succeeds either
+			// way, but only a present gate can make the timer active.
+			writeStub("systemctl", `case "$*" in
+	'-q --user is-active intune-agent.timer') test -f "$XDG_RUNTIME_DIR/timer-active";;
+	'--user start intune-agent.timer')
+	    echo 'start intune-agent.timer' >> "$STUB_LOG"
+	    if [ -f "$XDG_RUNTIME_DIR/intuneme-session-env" ]; then `+start+`; fi;;
+	*) exit 0;;
+esac`)
+			_, err := e.runScript()
+			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("session setup error = %v, want %q", err, tc.wantErr)
+			}
+			if e.envFileExists() != tc.wantGate {
+				t.Errorf("gate exists = %v, want %v", e.envFileExists(), tc.wantGate)
+			}
+			wantStarts := 0
+			if tc.wantGate && !tc.priorTimer {
+				wantStarts = 1
+			}
+			calls := e.readLog(t)
+			if strings.Contains(calls, "secret-tool ") {
+				t.Errorf("unattended setup called prompt-capable secret-tool: %s", calls)
+			}
+			if got := strings.Count(calls, "start intune-agent.timer"); got != wantStarts {
+				t.Errorf("timer start calls = %d, want %d", got, wantStarts)
+			}
+			if tc.locked {
+				wantAttempt := !tc.priorUnlock
+				if strings.Contains(calls, "keyring unlock attempt 1 of 3 failed") != wantAttempt {
+					t.Errorf("want unlock failure log %v; calls: %q", wantAttempt, calls)
+				}
+			}
+			if tc.wantErr == "" && err == nil {
+				first := e.readLog(t)
+				if !strings.Contains(first, "activation\n") || strings.Index(first, "activation\n") > strings.Index(first, "start intune-agent.timer") {
+					t.Errorf("timer started before activation environment: %q", first)
+				}
+				if second := e.run(t); second != first {
+					t.Errorf("repeated check-in reran setup: before %q, after %q", first, second)
+				}
+			}
+		})
 	}
 }
 

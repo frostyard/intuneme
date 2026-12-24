@@ -1,11 +1,12 @@
 #!/bin/bash
 # /usr/local/bin/intuneme-session-setup — shared container session initialization.
 #
-# This is invoked from BOTH session-entry paths so they behave identically:
+# Shared by interactive login, app launch, and an app-free compliance start:
 #   - /etc/profile.d/intuneme.sh sources it on interactive login (machinectl shell).
 #   - nspawn.Exec() runs it before launching a GUI app via nsenter (the path the
 #     GNOME extension uses). That path is a NON-login shell, so without this it
 #     would never source /etc/profile.d and the steps below would be skipped.
+#   - intuneme start executes it with --check-in when no proxies are enabled.
 #
 # Why this matters: the Microsoft identity broker is a GTK app that the session
 # D-Bus daemon activates on demand. It only inherits DISPLAY/XAUTHORITY if those
@@ -21,6 +22,23 @@
 export XDG_RUNTIME_DIR
 : "${DBUS_SESSION_BUS_ADDRESS:=unix:path=${XDG_RUNTIME_DIR}/bus}"
 export DBUS_SESSION_BUS_ADDRESS
+
+_keyring_locked() {
+    busctl --user get-property org.freedesktop.secrets \
+        /org/freedesktop/secrets/collection/login \
+        org.freedesktop.Secret.Collection Locked 2>/dev/null
+}
+
+_check_in=false
+# The profile sources this script: a login shell's arguments are not ours.
+if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = "--check-in" ]; then
+    _check_in=true
+    if [ -f "$XDG_RUNTIME_DIR/intuneme-session-env" ] &&
+       systemctl -q --user is-active intune-agent.timer 2>/dev/null &&
+       [ "$(_keyring_locked)" = "b false" ]; then
+        exit 0
+    fi
+fi
 
 # Display environment — host DISPLAY written by `intuneme start` into a marker.
 if [ -f /etc/intuneme-host-display ]; then
@@ -53,6 +71,25 @@ if [ -S /run/host-pipewire ]; then
 fi
 if [ -S /run/host-pulse ]; then
     export PULSE_SERVER=unix:/run/host-pulse
+fi
+
+# In unattended setup, don't open the gate on the DISPLAY fallback alone.
+# Check the desktop endpoints from inside the container, as the user that needs
+# them. App launch and login keep their existing display behavior.
+if "$_check_in"; then
+    if [ -S /run/host-wayland ]; then
+        if [ ! -w /run/host-wayland ]; then
+            echo "the container user cannot access the Wayland socket" >&2
+            exit 1
+        fi
+    elif ! { [ -f /etc/intuneme-host-display ] &&
+             [[ "$DISPLAY" =~ ^:([0-9]+)(\.[0-9]+)?$ ]] &&
+             [ -S "/tmp/.X11-unix/X${BASH_REMATCH[1]}" ] &&
+             [ -w "/tmp/.X11-unix/X${BASH_REMATCH[1]}" ] &&
+             [ -s /run/host-xauthority ] && [ -r /run/host-xauthority ]; }; then
+        echo "no usable Wayland or local X11 display in the container" >&2
+        exit 1
+    fi
 fi
 
 # Nvidia GPU (libraries symlinked from host by intuneme start)
@@ -90,6 +127,7 @@ _set_vars=""
 for _v in $_env_vars; do
     [ -n "${!_v+x}" ] && _set_vars="$_set_vars $_v"
 done
+_session_env_ready=false
 if [ -n "$_set_vars" ]; then
     # shellcheck disable=SC2086
     systemctl --user import-environment $_set_vars 2>/dev/null
@@ -100,8 +138,19 @@ if [ -n "$_set_vars" ]; then
         # run, activate the broker without DISPLAY, and the broker would die.
         # ConditionPathExists=%t/intuneme-session-env holds the timer back until
         # this script has pushed the environment and touched the file below.
-        [ -S "$XDG_RUNTIME_DIR/bus" ] && touch "$XDG_RUNTIME_DIR/intuneme-session-env" 2>/dev/null
+        if [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+            _session_env_ready=true
+            # Login/app sessions keep their existing timing. App-free check-in
+            # writes the gate only after verifying the keyring below.
+            if ! "$_check_in"; then
+                touch "$XDG_RUNTIME_DIR/intuneme-session-env" 2>/dev/null || :
+            fi
+        fi
     fi
+fi
+if "$_check_in" && ! "$_session_env_ready"; then
+    echo "could not set the D-Bus activation environment" >&2
+    exit 1
 fi
 
 # Initialize gnome-keyring once per boot. The keyring must be unlocked for the
@@ -137,12 +186,6 @@ _keyring_attempts_file="/tmp/.intuneme-keyring-unlock-attempts"
 _keyring_max_attempts=3
 
 _intuneme_log() { echo "intuneme-session-setup: $*" >&2; logger -t intuneme-session-setup -- "$*" 2>/dev/null || :; }
-
-_keyring_locked() {
-    busctl --user get-property org.freedesktop.secrets \
-        /org/freedesktop/secrets/collection/login \
-        org.freedesktop.Secret.Collection Locked 2>/dev/null
-}
 
 if [ ! -f "$_keyring_marker" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
     (
@@ -206,8 +249,10 @@ if [ ! -f "$_keyring_marker" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
         # Force-create the default collection so ReadAlias("default") resolves and the
         # broker can store credentials. A no-op if it already exists. Skipped when
         # the attempt limit is reached: the daemon is not ours then, so this write
-        # would fail anyway.
-        if [ "$_locked" = "b false" ] || [ "$_keyring_attempted" = 1 ]; then
+        # would fail anyway. App-free startup never asks Secret Service to look up or
+        # store a secret: those operations can prompt to unlock a collection,
+        # even if the login collection alone looked unlocked just before this.
+        if ! "$_check_in" && { [ "$_locked" = "b false" ] || [ "$_keyring_attempted" = 1 ]; }; then
             if ! secret-tool lookup _keyring_init _keyring_init >/dev/null 2>&1; then
                 echo "init" | secret-tool store --label="Keyring Init" _keyring_init _keyring_init 2>/dev/null
             fi
@@ -231,7 +276,26 @@ if [ ! -f "$_keyring_marker" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
     ) 9>"$XDG_RUNTIME_DIR/intuneme-keyring.lock"
 fi
 
+if "$_check_in"; then
+    # A marker can outlive an unlocked daemon. Verify the live collection even
+    # if a previous session ran the existing unlock block or started the timer.
+    if [ "$(_keyring_locked)" != "b false" ]; then
+        echo "the login keyring is not unlocked" >&2
+        exit 1
+    fi
+    if ! touch "$XDG_RUNTIME_DIR/intuneme-session-env" 2>/dev/null; then
+        echo "could not open the timer gate" >&2
+        exit 1
+    fi
+fi
+
 # Start the intune agent timer if it isn't already running.
 if ! systemctl -q --user is-active intune-agent.timer 2>/dev/null; then
     systemctl --user start intune-agent.timer 2>/dev/null
+fi
+
+# A skipped condition can return success from start; check the timer itself.
+if "$_check_in" && ! systemctl -q --user is-active intune-agent.timer 2>/dev/null; then
+    echo "intune-agent.timer did not become active" >&2
+    exit 1
 fi
