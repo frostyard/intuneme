@@ -28,6 +28,7 @@ type sessionSetupEnv struct {
 	stick    string
 	unlocked string
 	lock     string
+	checkIn  bool
 }
 
 func newSessionSetupEnv(t *testing.T, withBus, unlockSticks bool) *sessionSetupEnv {
@@ -131,7 +132,24 @@ func (e *sessionSetupEnv) runScript() (string, error) {
 		return "", errors.New("attempts file path not found in session-setup script")
 	}
 	script = replaced
-	cmd := exec.Command("bash", "-c", script)
+	var cmd *exec.Cmd
+	if e.checkIn {
+		// Run the real script in executed (not sourced) mode with isolated
+		// desktop endpoints. Runtime directory and user bus already use e.runtime.
+		script = strings.NewReplacer(
+			"/run/host-wayland", filepath.Join(e.runtime, "wayland"),
+			"/run/host-xauthority", filepath.Join(e.dir, "xauthority"),
+			"/etc/intuneme-host-display", filepath.Join(e.dir, "display"),
+			"/tmp/.X11-unix/", e.runtime+"/",
+		).Replace(script)
+		path := filepath.Join(e.dir, "session-setup")
+		if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+			return "", err
+		}
+		cmd = exec.Command("bash", path, "--check-in")
+	} else {
+		cmd = exec.Command("bash", "-c", script)
+	}
 	cmd.Env = []string{
 		"PATH=" + filepath.Join(e.dir, "bin") + ":/usr/bin:/bin",
 		"HOME=" + filepath.Join(e.dir, "home"),
@@ -316,6 +334,86 @@ func TestSessionSetupTouchesAgentGateFile(t *testing.T) {
 	withoutBus.run(t)
 	if withoutBus.envFileExists() {
 		t.Error("agent gate file created with no session bus")
+	}
+}
+
+func TestSessionSetupCheckIn(t *testing.T) {
+	for _, tc := range []struct {
+		name, desktop, activation, timer, wantErr string
+		wantGate                                  bool
+	}{
+		{name: "Wayland", desktop: "wayland", wantGate: true},
+		{name: "X11", desktop: "X7", wantGate: true},
+		{name: "no desktop", wantErr: "no usable Wayland or local X11 display"},
+		{name: "fallback display only", desktop: "X0", wantErr: "no usable Wayland or local X11 display"},
+		{name: "no X authority", desktop: "X8", wantErr: "no usable Wayland or local X11 display"},
+		{name: "D-Bus update fails", desktop: "wayland", activation: "exit 1", wantErr: "could not set the D-Bus activation environment"},
+		{name: "timer skipped", desktop: "wayland", timer: "exit 0", wantGate: true, wantErr: "timer did not become active"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newSessionSetupEnv(t, true, true)
+			e.checkIn = true
+			if tc.desktop != "" {
+				s, err := net.Listen("unix", filepath.Join(e.runtime, tc.desktop))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = s.Close() }()
+			}
+			if tc.desktop == "X7" || tc.desktop == "X8" {
+				if err := os.WriteFile(filepath.Join(e.dir, "display"), []byte("DISPLAY=:"+tc.desktop[1:]+".0\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.desktop == "X7" || tc.desktop == "X0" {
+				if err := os.WriteFile(filepath.Join(e.dir, "xauthority"), []byte("cookie"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeStub := func(name, script string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(e.dir, "bin", name), []byte("#!/bin/bash\n"+script), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeStub("dbus-update-activation-environment", `echo activation >> "$STUB_LOG"`+"\n"+tc.activation)
+			start := `touch "$XDG_RUNTIME_DIR/timer-active"`
+			if tc.timer != "" {
+				start = tc.timer
+			}
+			// Model the unchanged ConditionPathExists: 'start' succeeds either
+			// way, but only a present gate can make the timer active.
+			writeStub("systemctl", `case "$*" in
+	'-q --user is-active intune-agent.timer') test -f "$XDG_RUNTIME_DIR/timer-active";;
+	'--user start intune-agent.timer')
+	    echo 'start intune-agent.timer' >> "$STUB_LOG"
+	    if [ -f "$XDG_RUNTIME_DIR/intuneme-session-env" ]; then `+start+`; fi;;
+	*) exit 0;;
+esac`)
+			_, err := e.runScript()
+			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("session setup error = %v, want %q", err, tc.wantErr)
+			}
+			if e.envFileExists() != tc.wantGate {
+				t.Errorf("gate exists = %v, want %v", e.envFileExists(), tc.wantGate)
+			}
+			wantStarts := 0
+			if tc.wantGate {
+				wantStarts = 1
+			}
+			if got := strings.Count(e.readLog(t), "start intune-agent.timer"); got != wantStarts {
+				t.Errorf("timer start calls = %d, want %d", got, wantStarts)
+			}
+			if tc.wantErr == "" && err == nil {
+				first := e.readLog(t)
+				if !strings.Contains(first, "activation\n") || strings.Index(first, "activation\n") > strings.Index(first, "start intune-agent.timer") {
+					t.Errorf("timer started before activation environment: %q", first)
+				}
+				if second := e.run(t); second != first {
+					t.Errorf("repeated check-in reran setup: before %q, after %q", first, second)
+				}
+			}
+		})
 	}
 }
 

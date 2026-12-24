@@ -8,6 +8,13 @@ This page covers the day-to-day commands for working with intuneme once you have
 intuneme start
 ```
 
+With no proxies enabled, starting a stopped container from your graphical
+session prepares the compliance timer without opening Edge or a shell. If
+`start` reports that check-in is pending, the container is still running. If
+you started it before your desktop was ready, stop it and start it again from
+the graphical session. Starting the timer does not confirm a check-in or a
+compliant device.
+
 This boots the container, installs udev hotplug rules for USB devices, and configures [Nvidia GPU forwarding](nvidia-gpu.md) if a GPU is detected. The container runs a full systemd instance — it takes a few seconds to be ready.
 
 ## Launch apps

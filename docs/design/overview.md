@@ -329,10 +329,12 @@ Password validation (both CLI-side and container PAM): minimum 12 chars, at leas
 
 ### Session Setup (shared between login and launch paths)
 
-Shared session initialization lives in **`/usr/local/bin/intuneme-session-setup`** (embedded in the Go binary as `intuneme-session-setup.sh`, installed by `provision.InstallSessionScripts`). It is invoked from **both** session-entry paths so they behave identically:
+Shared session initialization lives in **`/usr/local/bin/intuneme-session-setup`** (embedded in the Go binary as `intuneme-session-setup.sh`, installed by `provision.InstallSessionScripts`). It is invoked from each entry path so they share the same initialization:
 
 - **`/etc/profile.d/intuneme.sh`** *sources* it on interactive login (`machinectl shell`), so the exported env lands in the login shell too.
 - **`nspawn.Exec()`** *executes* it before launching a GUI app via nsenter. **This is the critical part:** the nsenter path is a *non-login* shell, so `/etc/profile.d` is never sourced. Before this script existed, the steps below ran only on login — which is why launching Edge from the GNOME extension (nsenter, no login) left the broker without a display and the keyring locked, so **authentication failed**.
+
+- **`intuneme start`** *executes* it through the same user helper with `--check-in` on cold boots with no proxies. It waits for the user bus (up to 30 seconds) and does not start an app or login shell. The script skips setup if the gate is already open and the timer active. Otherwise it checks for a writable mounted Wayland socket, or a boot marker for a local X11 display with a writable socket and readable, nonempty Xauthority. These are endpoint checks, not a display handshake. On a fresh boot without an eligible display or successful D-Bus propagation, the gate stays closed. `start` reports a pending check-in if setup or timer activation fails, without failing the boot. Proxy boots keep their existing login setup and do not use this path.
 
 The script (safe to source or execute; idempotent) does:
 

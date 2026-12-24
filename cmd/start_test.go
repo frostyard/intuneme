@@ -153,9 +153,10 @@ func TestStartMigrationFailsClosed(t *testing.T) {
 // systemd-nspawn has run. It answers machinectl like a live container.
 type coldBootRunner struct {
 	startSecurityRunner
-	booted     bool
-	failLinger bool
-	failOutput string
+	booted          bool
+	failLinger      bool
+	failOutput      string
+	complianceSetup func(args []string) ([]byte, error)
 }
 
 func (r *coldBootRunner) Run(name string, args ...string) ([]byte, error) {
@@ -176,6 +177,9 @@ func (r *coldBootRunner) Run(name string, args ...string) ([]byte, error) {
 			return []byte("4242\n"), nil
 		}
 		return []byte("intuneme\n"), nil
+	}
+	if r.complianceSetup != nil && name == "sudo" && len(args) > 0 && args[0] == nspawn.NsenterHelperPath {
+		return r.complianceSetup(args)
 	}
 	return nil, nil
 }
@@ -239,6 +243,79 @@ func TestStartColdBootWithoutProxyEnablesLingerFirst(t *testing.T) {
 		if strings.Contains(c, "@intuneme") {
 			t.Errorf("no proxy is enabled, but a login session was created: %s", c)
 		}
+	}
+}
+
+// The fake verifies the user-helper call, not namespace entry or a live timer.
+// The script tests in internal/provision exercise the gate and timer ordering.
+func TestStartColdBootComplianceWithoutProxy(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pending=%t", pending), func(t *testing.T) {
+			root := startRoot(t, "host_uid = 1234\nhost_user = 'alice'\n")
+			rec := useInitTestReporter(t)
+			mockLaunchInstall(t)
+			r := &coldBootRunner{}
+			setups := 0
+			r.complianceSetup = func(args []string) ([]byte, error) {
+				setups++
+				if !r.booted || !strings.Contains(strings.Join(r.commands, "\n"), "/bin/loginctl enable-linger alice") {
+					t.Fatal("session setup ran before boot and linger")
+				}
+				if len(args) != 3 || args[1] != "exec" {
+					t.Fatalf("wanted the existing user helper: %q", args)
+				}
+				script := args[2]
+				if !strings.Contains(script, "export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1234/bus") ||
+					!strings.HasSuffix(script, "\nexec /usr/local/bin/intuneme-session-setup --check-in") || strings.Contains(script, "nohup") {
+					t.Fatalf("not a user-session-only invocation: %q", script)
+				}
+				if pending {
+					return []byte("no usable Wayland or local X11 display in the container"), fmt.Errorf("exit status 1")
+				}
+				return nil, nil
+			}
+			if err := runStart(r, root); err != nil {
+				t.Fatal(err)
+			}
+			if setups != 1 {
+				t.Errorf("setup calls = %d, want 1", setups)
+			}
+			if strings.Contains(strings.Join(r.commands, "\n"), "machinectl shell") {
+				t.Error("start opened a login shell without a proxy")
+			}
+			got := strings.Join(rec.warnings, "\n")
+			if pending != strings.Contains(got, "Compliance check-in is pending:") ||
+				pending && !strings.Contains(got, "no usable Wayland or local X11 display") {
+				t.Errorf("unexpected warnings: %q", got)
+			}
+		})
+	}
+}
+
+func TestStartColdBootProxyKeepsLoginSession(t *testing.T) {
+	mockLaunchInstall(t)
+	root := startRoot(t, "notify_proxy = true\n")
+	if err := os.Mkdir(filepath.Join(root, "runtime"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, value := range map[string]string{"runtime/bus": "", "notify-proxy.pid": fmt.Sprint(os.Getpid())} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &coldBootRunner{
+		complianceSetup: func(args []string) ([]byte, error) {
+			t.Fatal("start repeated session setup outside the proxy login")
+			return nil, nil
+		},
+	}
+	if err := runStart(r, root); err != nil {
+		t.Fatal(err)
+	}
+	commands := strings.Join(r.commands, "\n")
+	if strings.Count(commands, "machinectl shell ") != 1 || !strings.Contains(commands, "/bin/bash --login -c exec sleep infinity") ||
+		strings.Count(commands, " notify-proxy --root ") != 1 {
+		t.Fatalf("expected one login session and one notify proxy: %s", commands)
 	}
 }
 
