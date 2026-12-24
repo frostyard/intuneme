@@ -192,9 +192,9 @@ const defaultWaylandSocket = "wayland-0"
 // The name is not fixed. Compositors number their socket by the first free
 // slot, so Mutter typically lands on wayland-0 while Sway and Hyprland
 // commonly use wayland-1. Assuming wayland-0 means the bind is silently
-// skipped on those sessions, /run/host-wayland never appears in the
-// container, and the session script leaves WAYLAND_DISPLAY unset — so Edge
-// fails to connect to any compositor and GTK apps fall back to X11.
+// skipped on those sessions and /run/host-wayland never appears in the
+// container. The launch prologue leaves WAYLAND_DISPLAY unset, so the Edge
+// wrapper keeps DISPLAY for X11 instead of forcing Wayland.
 //
 // $WAYLAND_DISPLAY is the authoritative answer. Per the Wayland protocol it
 // holds either a socket name relative to $XDG_RUNTIME_DIR or an absolute
