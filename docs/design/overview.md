@@ -136,14 +136,14 @@ At runtime the helper resolves the container leader from the baked machine name 
 This indirection exists because **sudo-rs** (the default `sudo`/`su` on Ubuntu 25.10+) forbids wildcards inside command arguments. Fixed wildcard-free helper paths satisfy sudo-rs without exposing a caller-controlled PID. The helper binary and config are installed root-owned (`0755`/`0644`) and are not user-writable; `start` reinstalls both helpers (`nsenter-exec` and `machine-exec`), their config and the sudoers rule on every run, so upgrades from the old shell-script helper self-heal. The script the helper runs looks like:
 
 ```
-export DISPLAY=... XAUTHORITY=... WAYLAND_DISPLAY=... PIPEWIRE_REMOTE=... \
-  PULSE_SERVER=... XDG_RUNTIME_DIR=... DBUS_SESSION_BUS_ADDRESS=... \
-  [__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia]
-/usr/local/bin/intuneme-session-setup
+# Read /etc/intuneme-host-display for DISPLAY (fallback :0).
+# Export WAYLAND_DISPLAY and XDG_SESSION_TYPE only with /run/host-wayland.
+# Set up Xauthority, audio, Nvidia (when present), and D-Bus; wait for the user bus.
+/usr/local/bin/intuneme-session-setup >&2
 nohup <app> >/dev/null 2>&1 &
 ```
 
-The script conditionally sets Wayland, PipeWire, PulseAudio, Nvidia, and D-Bus variables based on detected host sockets and GPU. It then runs `intuneme-session-setup` (see [Session Setup](#session-setup-shared-between-login-and-launch-paths)) before launching the app. Because this is a non-login shell, that script is what pushes `DISPLAY`/`XAUTHORITY` into the D-Bus activation environment (so the GTK identity broker can start) and unlocks the keyring. Without it the broker crashes on activation and authentication fails.
+The app's shell reads the boot marker inside the container, ignoring the launcher's host `DISPLAY`. It then runs `intuneme-session-setup` (see [Session Setup](#session-setup-shared-between-login-and-launch-paths)) before launching the app. Because this is a non-login shell, that script is what pushes `DISPLAY`/`XAUTHORITY` into the D-Bus activation environment (so the GTK identity broker can start) and unlocks the keyring. Without it the broker crashes on activation and authentication fails.
 
 A sudoers rule at `/etc/sudoers.d/intuneme-exec` makes the helper passwordless so the GNOME extension can launch apps without a terminal. `sudoers.Install` writes the helper binary, its config, and the rule; `start` reinstalls them on every boot so CLI upgrades and config changes reach existing installs. `sudoers.IsInstalled()` requires the binary, config, and rule to exist. See [AGENTS.md](../../AGENTS.md) for why alternatives (`machinectl shell`, `systemd-run`) don't work.
 
@@ -225,9 +225,9 @@ The name must be read from the environment, never assumed. A compositor takes
 the first free socket number, so Mutter usually lands on `wayland-0` while
 Sway and Hyprland commonly use `wayland-1`. Assuming `wayland-0` makes
 `DetectHostSockets()` find nothing, so the `--bind` is skipped,
-`/run/host-wayland` never exists in the container, and
-`intuneme-session-setup` leaves `WAYLAND_DISPLAY` unset. Edge then fails to
-connect to any compositor, and GTK apps silently fall back to X11.
+`/run/host-wayland` is absent in the container, and
+neither the app prologue nor `intuneme-session-setup` exports `WAYLAND_DISPLAY`.
+The Edge wrapper then keeps `DISPLAY` and does not force Wayland.
 
 Both forms are accepted because the Wayland protocol permits either, and
 libwayland takes an absolute path in `WAYLAND_DISPLAY` as-is.
@@ -329,7 +329,7 @@ Password validation (both CLI-side and container PAM): minimum 12 chars, at leas
 
 ### Session Setup (shared between login and launch paths)
 
-All session initialization lives in **`/usr/local/bin/intuneme-session-setup`** (embedded in the Go binary as `intuneme-session-setup.sh`, installed by `provision.InstallSessionScripts`). It is invoked from **both** session-entry paths so they behave identically:
+Shared session initialization lives in **`/usr/local/bin/intuneme-session-setup`** (embedded in the Go binary as `intuneme-session-setup.sh`, installed by `provision.InstallSessionScripts`). It is invoked from **both** session-entry paths so they behave identically:
 
 - **`/etc/profile.d/intuneme.sh`** *sources* it on interactive login (`machinectl shell`), so the exported env lands in the login shell too.
 - **`nspawn.Exec()`** *executes* it before launching a GUI app via nsenter. **This is the critical part:** the nsenter path is a *non-login* shell, so `/etc/profile.d` is never sourced. Before this script existed, the steps below ran only on login — which is why launching Edge from the GNOME extension (nsenter, no login) left the broker without a display and the keyring locked, so **authentication failed**.
@@ -337,7 +337,7 @@ All session initialization lives in **`/usr/local/bin/intuneme-session-setup`** 
 The script (safe to source or execute; idempotent) does:
 
 1. Sets `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` if unset, so it works from any caller
-2. Reads `DISPLAY` from `/etc/intuneme-host-display` (written by `start`), defaults to `:0`
+2. Reads `DISPLAY` from `/etc/intuneme-host-display` (rewritten by `start` before each boot), defaults to `:0` if absent. The non-login prologue reads the same marker separately because this script runs as a child and its exports cannot reach the app's shell.
 3. Extends `PATH`; sets `XAUTHORITY=/run/host-xauthority` if bind-mounted
 4. Detects Wayland (`WAYLAND_DISPLAY`, and with it `XDG_SESSION_TYPE=wayland`: WebRTC in Edge captures screens through the ScreenCast portal only under that session type, otherwise it falls back to X11 capture and can share only tabs), PipeWire (`PIPEWIRE_REMOTE`), PulseAudio (`PULSE_SERVER`), Nvidia (`__NV_PRIME_RENDER_OFFLOAD` / `__GLX_VENDOR_LIBRARY_NAME`) from `/run/host-*`
 5. Propagates the env with **both** `systemctl --user import-environment` **and `dbus-update-activation-environment --systemd`**. The latter is essential: the identity broker is a **GTK app that the session D-Bus daemon activates on demand**, and it inherits `DISPLAY`/`XAUTHORITY` only from the D-Bus activation environment. Without it the broker dies on startup with `cannot open display` and Edge cannot authenticate. When that call succeeds and `$XDG_RUNTIME_DIR/bus` exists, the script touches `$XDG_RUNTIME_DIR/intuneme-session-env`. The file is the gate for `intune-agent.timer` (see step 8).
