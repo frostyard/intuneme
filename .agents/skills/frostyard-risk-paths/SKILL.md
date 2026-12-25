@@ -148,8 +148,9 @@ in the repository's own gate fails when 1 of those files is left out; and
      `risk:high` needs for an owner author (spec rule F). List the marker
      commands of step 2 and the count of files that each check covers.
    - When a review finds a file that the list missed, the fix adds the file
-     to the test's required list (the guard) and 1 record file under
-     `.memory/corrections/`; its `promoted_to` names the test.
+     to the test's required list in the same PR. The test is the record;
+     do not add a correction file for the tested fix (core
+     [ADR-0098](https://github.com/frostyard/core/blob/main/docs/adr/0098-let-tests-serve-as-correction-records.md)).
 
 ## Pitfalls
 

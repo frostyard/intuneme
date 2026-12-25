@@ -71,7 +71,9 @@ gh api repos/OWNER/REPO/pulls/N \
      request that adds the first list, the workflow adds no label: match
      the files by hand. When the new list puts a changed file at L1 or
      L2, the author adds `risk:high` by hand; an outside author who
-     cannot add labels asks a maintainer to add it. Check each L1 or L2
+     cannot add labels asks a maintainer to add it. Treat the pull request
+     itself as that request. The maintainer checks and applies the label
+     without waiting for a separate ask. Check each L1 or L2
      file line by line. A change that the description does not explain
      is a question, every time.
    - **Tests:** a bug fix has a test that fails without it; new behavior
