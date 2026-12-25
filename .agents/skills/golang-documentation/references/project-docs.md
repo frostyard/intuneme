@@ -40,7 +40,7 @@ The template includes commented-out sections for applications (binary download t
 
 The goal: a new contributor should be able to clone the repo, make a change, and run the tests **in under 10 minutes**. If your project takes longer, add tooling to fix that.
 
-Frostyard override: `CONTRIBUTING.md` is a symlink to `AGENTS.md` (core ADR-0029); write the content in `AGENTS.md`. The template is not vendored.
+Frostyard override: [core ADR-0097](https://github.com/frostyard/core/blob/main/docs/adr/0097-give-contributors-their-own-guide.md) keeps `CONTRIBUTING.md` separate from `AGENTS.md` in repositories that adopt the split. Preserve existing guides and any legacy alias until local adoption; never write through that alias. The template is not vendored.
 
 ### The 10-Minute Rule
 

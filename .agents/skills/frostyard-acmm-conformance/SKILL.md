@@ -1,6 +1,6 @@
 ---
 name: frostyard-acmm-conformance
-description: Bring a frostyard repo to Hive ACMM conformance the way core and repogen did — one canonical file per criterion, committed relative symlinks at the ACMM-checked paths, real git trees for directory criteria, new artifacts only where nothing canonical exists, all registered in a repo-local ADR and guarded by the docs-integrity gate. Use whenever a repo has open Hive ACMM evaluation issues (label `acmm`, "Opened by Hive ACMM Evaluation"), is flagged at ACMM L0/L2/L3, or is asked to satisfy agentic-fleet-management prerequisites.
+description: Bring a frostyard repo to Hive ACMM conformance the way core and repogen did — one canonical file per criterion, committed relative symlinks at the ACMM-checked paths, real git trees for directory criteria, a separate public contributor guide on adoption, and new artifacts only where nothing canonical exists. Record the mapping in a repo-local ADR and verify it with the docs-integrity gate and a path-mode check. Use whenever a repo has open Hive ACMM evaluation issues (label `acmm`, "Opened by Hive ACMM Evaluation"), is flagged at ACMM L0/L2/L3, or is asked to satisfy agentic-fleet-management prerequisites.
 ---
 
 # frostyard-acmm-conformance — satisfy ACMM criteria without duplicating content
@@ -10,12 +10,15 @@ exist. Each generated issue lists acceptable paths and states "the content
 can follow your project's conventions" — satisfying **any one** listed path
 satisfies the criterion, and only existence is checked. The frostyard
 answer ([core ADR-0029](https://github.com/frostyard/core/blob/main/docs/adr/0029-acmm-conformance-via-canonical-aliases.md))
-is: never create a second copy of anything. Done looks like: every `acmm`
-issue closable by one PR, `scripts/check-docs.mjs` green, zero duplicated
-content, and the alias table registered in a repo-local ADR.
+is: never create a second copy of anything. A contributor guide serves a
+different audience from the agent manual
+([core ADR-0097](https://github.com/frostyard/core/blob/main/docs/adr/0097-give-contributors-their-own-guide.md)).
+Done looks like: every applicable `acmm` issue closable by one PR,
+`scripts/check-docs.mjs` green, zero duplicated content, and the alias table
+registered in a repo-local ADR.
 
-Precedents to imitate: core's own conformance (core ADR-0029, core#22–#40)
-and repogen's ([repogen ADR-0012](https://github.com/frostyard/repogen/blob/main/docs/adr/0012-acmm-conformance-via-canonical-aliases.md),
+Precedents: core's conformance (core ADR-0029 as amended by ADR-0097,
+core#22–#40) and repogen's ([repogen ADR-0012](https://github.com/frostyard/repogen/blob/main/docs/adr/0012-acmm-conformance-via-canonical-aliases.md),
 repogen#37–#55).
 
 ## Steps
@@ -27,7 +30,9 @@ repogen#37–#55).
    engineering issues, `hold` labels, already-merged PRs) — those are
    separate work items; never close them from the conformance PR.
 
-2. **Classify each criterion** with three questions, in order:
+2. **Classify each criterion** with these questions, in order:
+   - Is the criterion `contrib-guide`? → Apply step 3; do not create a
+     new instruction alias for the guide.
    - Does canonical content already exist? → **relative symlink** to it.
    - Is the accepted path a directory? → **real git tree** (an evaluator
      reading the tree API sees a symlink as a blob, not a tree; put a
@@ -36,18 +41,30 @@ repogen#37–#55).
    - Nothing canonical? → **new artifact that does real work** — never a
      content-free stub.
 
-3. **Unify the instruction surface first** (usually criteria `agents-md`,
-   `contrib-guide`, `cursor-rules`, `simple-skills`). Merge every existing
-   instruction file (`CLAUDE.md`, `.github/copilot-instructions.md`, …)
+3. **Unify the agent instruction surface first** (usually criteria
+   `agents-md`, `cursor-rules`, `simple-skills`). Merge existing tool
+   instruction files (`CLAUDE.md`, `.github/copilot-instructions.md`, …)
    into one canonical `AGENTS.md` — keep all content, deduplicate overlap,
    keep it tool-agnostic — then replace the old files with symlinks:
-   `CLAUDE.md`, `GEMINI.md`, `CONTRIBUTING.md`, `.cursorrules` →
-   `AGENTS.md`; `.github/copilot-instructions.md` → `../AGENTS.md`;
-   `.claude/skills` → `../.agents/skills`. Targets are always relative,
-   computed from the alias's own directory. `AGENTS.md` opens with a
-   header naming its alias set, and gains the rule "conformance alias
-   symlinks are listed in ADR-NNNN — edit their canonical targets, never
-   the aliases."
+   `CLAUDE.md`, `GEMINI.md`, `.cursorrules` → `AGENTS.md`;
+   `.github/copilot-instructions.md` → `../AGENTS.md`; `.claude/skills` →
+   `../.agents/skills`. Targets are always relative, computed from
+   the alias's own directory. `AGENTS.md` opens with a header naming its
+   alias set and points to the registering ADR. Edit canonical targets,
+   not retained aliases.
+
+   **Keep the `contrib-guide` separate.** In new conformance work use a
+   regular root `CONTRIBUTING.md`, discoverable from `README.md` and
+   `AGENTS.md`. Link the
+   [public working agreement](https://github.com/frostyard/core/blob/main/CONTRIBUTING.md)
+   for common principles and keep repository-specific contribution steps
+   in the repository. Keep an existing regular guide; do not collapse it
+   into the agent manual. In an existing repository with a legacy
+   `CONTRIBUTING.md` alias, preserve it until that repository deliberately
+   adopts the split. In that adoption PR, amend the local alias inventory,
+   unlink the alias itself before writing the new regular file, and
+   leave `AGENTS.md` and the other alias targets intact. A skill sync is
+   not adoption.
 
 4. **Apply the standard mapping** for the rest (adapt paths to what the
    issue accepts):
@@ -79,19 +96,27 @@ repogen#37–#55).
 6. **Record the decision.** New repo-local ADR from `docs/adr/TEMPLATE.md`
    (next free number): the full alias table, the directory-criteria rule,
    "aliases are not docs" (no index entries, no cross-link obligations —
-   the canonical target carries those), and the contingency clause: if the
-   evaluator ever rejects a symlink for a file criterion, that one alias
-   becomes a real stub pointing at the canonical doc — one commit, decision
-   stands. Index the ADR and the new real docs (never the aliases) in
-   `docs/README.md`.
+   the canonical target carries those). Retain the contingency for the
+   remaining file aliases: if the evaluator rejects one, use a real stub
+   pointing at the canonical doc. The separate contributor guide is not a
+   stub or part of that contingency. Index the ADR and new docs in the four
+   `docs/` categories (never the aliases) in `docs/README.md`.
 
 7. **Verify like the evaluator, then like CI.**
    - `node scripts/check-docs.mjs` — all rates 1.0.
    - `git ls-files -s | awk '$1=="120000"'` — exactly the alias set.
+     Inspect the relative targets of the retained aliases and confirm they
+     resolve to the right canonical files or directories.
+   - For an adopting repository, inspect the exact candidate tree:
+     `CONTRIBUTING.md` is mode `100644`, not `120000`, and opens from
+     `README.md` and `AGENTS.md`; `AGENTS.md` still holds the full agent
+     instructions. Check the guide renders as a document rather than
+     showing an alias target.
    - `gh api "repos/frostyard/<repo>/contents/<path>?ref=<branch>" --jq
-     .type` for every criterion path: file-symlinks return `file`
-     (indistinguishable from real files — why this works); directory
-     criteria list their tree.
+     .type` checks presence for file criteria and that directory criteria
+     list their tree. A resolvable file alias can also return `file`;
+     use the tree mode, not this response, to prove which paths are
+     regular files.
    - The repo's own build gate (`make ci`, or build+fmt+lint+test).
    - One PR: criterion→path table in the body, `Closes #N` per ACMM issue
      only, and the Windows note (checkouts need `core.symlinks=true` or
@@ -109,10 +134,11 @@ repogen#37–#55).
 - **Three governance issues, one file.** Layered safety, mechanical
   enforcement, and structural gates all accept `.claude/settings.json` —
   don't invent three artifacts.
-- **Editing an alias.** Any content change lands on the canonical target;
-  the ADR's table is the registry. The gate catches broken links but not
-  misdirected edits — GitHub's renderer showing target-path-instead-of-
-  content is the tell.
+- **Editing an alias.** Content changes for a retained alias land on its
+  canonical target. The ADR's table, including any amendments, is the
+  registry. The docs gate catches broken or escaping links, not a wrong
+  in-repo target or a guide that is still a valid symlink. Check modes and
+  targets separately.
 - **Closing too much.** ACMM ranges can interleave real engineering issues
   and already-merged PRs; the conformance PR closes file-existence criteria
   only.
