@@ -13,6 +13,7 @@ import (
 	"github.com/frostyard/intuneme/internal/sudoers"
 	"github.com/frostyard/intuneme/internal/udev"
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 )
 
 var destroyAll bool
@@ -175,27 +176,46 @@ intuneme artifacts.`,
 				rep.Message("Warning: failed to remove %s: %v", root, err)
 			}
 		} else {
-			staleStateDirs := []string{
-				filepath.Join(intuneHome, ".config", "intune"),
-				filepath.Join(intuneHome, ".local", "share", "intune"),
-				filepath.Join(intuneHome, ".local", "share", "intune-portal"),
-				filepath.Join(intuneHome, ".local", "share", "keyrings"),
-				filepath.Join(intuneHome, ".local", "state", "microsoft-identity-broker"),
-				filepath.Join(intuneHome, ".cache", "intune-portal"),
-			}
-			for _, dir := range staleStateDirs {
-				if _, err := os.Stat(dir); err == nil {
-					if clix.Verbose {
-						rep.Message("Cleaning %s...", dir)
-					}
-					_ = os.RemoveAll(dir)
-				}
+			for _, path := range [][]string{
+				{".config", "intune"},
+				{".local", "share", "intune"},
+				{".local", "share", "intune-portal"},
+				{".local", "share", "keyrings"},
+				{".local", "state", "microsoft-identity-broker"},
+				{".cache", "intune-portal"},
+			} {
+				removeEnrollmentPath(home, path)
 			}
 		}
 
 		rep.Message("Destroyed.")
 		return nil
 	},
+}
+
+// Open each parent below HOME without following symlinks, then remove the
+// listed entry relative to its open parent. RemoveAll does not follow a
+// symlink at the entry itself or inside its subtree.
+func removeEnrollmentPath(home string, path []string) {
+	const dirFlags = unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC
+	fd, err := unix.Open(home, dirFlags, 0)
+	if err != nil {
+		return
+	}
+	defer func() { _ = unix.Close(fd) }()
+	parents := append([]string{"Intune"}, path[:len(path)-1]...)
+	for _, part := range parents {
+		next, err := unix.Openat(fd, part, dirFlags|unix.O_NOFOLLOW, 0)
+		if err != nil {
+			return
+		}
+		_ = unix.Close(fd)
+		fd = next
+	}
+	if clix.Verbose {
+		rep.Message("Cleaning %s...", filepath.Join(home, "Intune", filepath.Join(path...)))
+	}
+	_ = os.RemoveAll(fmt.Sprintf("/proc/self/fd/%d/%s", fd, path[len(path)-1]))
 }
 
 func init() {

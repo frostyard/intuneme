@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -138,6 +139,34 @@ func TestGetServerInformation(t *testing.T) {
 	}
 	if name != "fake" || spec != "1.2" {
 		t.Errorf("server information = %q %q %q %q", name, vendor, version, spec)
+	}
+}
+
+func TestNotifyForwardsOnlyAllowedHints(t *testing.T) {
+	fake, _, client, _ := startProxy(t)
+	var id uint32
+	err := client.Object(BusName, ObjectPath).Call(InterfaceName+".Notify", 0,
+		"app", uint32(0), "", "New mail", "Hello", []string{},
+		map[string]dbus.Variant{
+			"urgency":        dbus.MakeVariant(byte(1)),
+			"suppress-sound": dbus.MakeVariant(true),
+			"sound-file":     dbus.MakeVariant("/not-a-real-sound.ogg"),
+			"desktop-entry":  dbus.MakeVariant("org.example.HostApp"),
+			"transient":      dbus.MakeVariant("yes"), // not a D-Bus boolean
+		}, int32(-1),
+	).Store(&id)
+	if err != nil {
+		t.Fatalf("Notify: %v", err)
+	}
+
+	want := map[string]dbus.Variant{
+		"urgency":        dbus.MakeVariant(byte(1)),
+		"suppress-sound": dbus.MakeVariant(true),
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if !reflect.DeepEqual(fake.hints, want) {
+		t.Errorf("host received hints %v, want %v", fake.hints, want)
 	}
 }
 

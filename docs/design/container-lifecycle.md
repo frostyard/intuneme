@@ -125,7 +125,7 @@ Removes container and host modifications. By default preserves user files in `~/
    - `.local/share/keyrings/` (gnome-keyring)
    - `.local/state/microsoft-identity-broker/` (broker state)
    - `.cache/intune-portal/` (cache)
-9. **Preserve user files** — Downloads, documents, etc. remain in `~/Intune`
+9. **Preserve user files** — Downloads, documents, etc. remain in `~/Intune`. Enrollment cleanup skips paths with a symlinked parent below `HOME`, including a symlinked `~/Intune`. It deletes relative to the open parent rather than resolving the path again.
 
 **Additional steps with `--all`** (replaces steps 8–9):
 

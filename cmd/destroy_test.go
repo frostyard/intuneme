@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,117 @@ func (r *destroyRecreateRunner) Run(name string, args ...string) ([]byte, error)
 		return exec.Command("rm", args[1:]...).CombinedOutput()
 	}
 	return nil, nil
+}
+
+func (r *destroyRecreateRunner) RunAttached(string, ...string) error { return nil }
+
+func setupDestroy(t *testing.T, all bool) (home, root string) {
+	t.Helper()
+	home, root = t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	active := filepath.Join(root, "rootfs")
+	recreateMust(t, os.Mkdir(active, 0o755))
+	writeRootfsConfig(t, root, active)
+	useRootDir(t, root)
+	useInitTestReporter(t)
+
+	origRunner, origDry, origAll := newDestroyRunner, clix.DryRun, destroyAll
+	newDestroyRunner = func() runner.Runner { return &destroyRecreateRunner{active: active} }
+	clix.DryRun, destroyAll = false, all
+	t.Cleanup(func() { newDestroyRunner, clix.DryRun, destroyAll = origRunner, origDry, origAll })
+	return home, root
+}
+
+func writeDestroyFixture(t *testing.T, base, name string) {
+	t.Helper()
+	path := filepath.Join(base, name)
+	recreateMust(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	recreateMust(t, os.WriteFile(path, []byte(name), 0o644))
+}
+
+func TestDestroyFileScope(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		all  bool
+	}{{"plain", false}, {"all", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, root := setupDestroy(t, tc.all)
+			// These are the enrollment directories listed in the storage reference.
+			state := []string{
+				"Intune/.config/intune",
+				"Intune/.local/share/intune",
+				"Intune/.local/share/intune-portal",
+				"Intune/.local/share/keyrings",
+				"Intune/.local/state/microsoft-identity-broker",
+				"Intune/.cache/intune-portal",
+			}
+			for _, dir := range state {
+				writeDestroyFixture(t, home, dir+"/state")
+			}
+			allOnly := []string{
+				"Intune/notes.txt",
+				"Intune/Downloads/report.pdf",
+				"Intune/.config/microsoft-edge/Default/Preferences",
+				"Intune/.local/share/intune-notes/notes.txt",
+				".local/share/gnome-shell/extensions/intuneme@frostyard.org/metadata.json",
+				".local/share/dbus-1/services/com.microsoft.identity.broker1.service",
+			}
+			alwaysKeep := []string{
+				"Downloads/report.pdf",
+				".local/share/gnome-shell/extensions/other@example.org/metadata.json",
+				".local/share/dbus-1/services/org.example.Other.service",
+			}
+			for _, name := range append(allOnly, alwaysKeep...) {
+				writeDestroyFixture(t, home, name)
+			}
+			writeDestroyFixture(t, root, "keep-until-all")
+			recreateMust(t, os.Symlink("../Downloads", filepath.Join(home, "Intune", "host-downloads")))
+
+			recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+
+			assertAbsent(t, filepath.Join(root, "rootfs"))
+			assertAbsent(t, filepath.Join(root, "config.toml"))
+			for _, name := range alwaysKeep {
+				assertState(t, home, name, name)
+			}
+			if tc.all {
+				assertAbsent(t, root)
+				assertAbsent(t, filepath.Join(home, "Intune"))
+				assertAbsent(t, filepath.Join(home, ".local/share/gnome-shell/extensions/intuneme@frostyard.org"))
+				assertAbsent(t, filepath.Join(home, ".local/share/dbus-1/services/com.microsoft.identity.broker1.service"))
+			} else {
+				assertState(t, root, "keep-until-all", "keep-until-all")
+				for _, name := range allOnly {
+					assertState(t, home, name, name)
+				}
+				for _, dir := range state {
+					assertAbsent(t, filepath.Join(home, dir))
+				}
+			}
+		})
+	}
+}
+
+func TestDestroyPreservesFilesBehindSymlinkedStateParents(t *testing.T) {
+	for _, tc := range []struct {
+		name, link, target, file string
+	}{
+		{"intune-home", "Intune", "Downloads", "Downloads/.config/intune/notes.txt"},
+		{"state-parent", "Intune/.local/share", "../Downloads", "Intune/Downloads/intune/notes.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, _ := setupDestroy(t, false)
+			writeDestroyFixture(t, home, tc.file)
+			link := filepath.Join(home, tc.link)
+			recreateMust(t, os.MkdirAll(filepath.Dir(link), 0o755))
+			recreateMust(t, os.Symlink(tc.target, link))
+
+			recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+
+			assertState(t, home, tc.file, tc.file)
+		})
+	}
 }
 
 func TestDestroyRemovesRetainedRootfs(t *testing.T) {
