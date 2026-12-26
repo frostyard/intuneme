@@ -475,7 +475,7 @@ func refreshStartSecurity(r runner.Runner, cfg *config.Config) error {
 		User: cfg.HostUser, Machine: cfg.MachineName, UID: cfg.HostUID, GID: os.Getgid(),
 		Home: fmt.Sprintf("/home/%s", cfg.HostUser), Rootfs: cfg.RootfsPath,
 	}); err != nil {
-		sudoers.Remove(r)
+		_ = sudoers.Remove(r)
 		return fmt.Errorf("install trusted helpers (install intuneme in a root-owned path): %w", err)
 	}
 

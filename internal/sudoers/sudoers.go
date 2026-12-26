@@ -233,15 +233,16 @@ func installConfig(r runner.Runner, cfg *nshelper.Config) error {
 	return nil
 }
 
-// Remove deletes the sudoers rule, the helper, and its config. Intentionally
-// graceful: missing files and failed removals are not errors.
-func Remove(r runner.Runner) {
-	_, _ = r.Run("sudo", "rm", "-f",
+// Remove deletes the sudoers rule, the helpers, and their config. Missing
+// files are not errors.
+func Remove(r runner.Runner) error {
+	_, err := r.Run("sudo", "rm", "-f",
 		filePath,
 		nshelper.Path, nshelper.Path+".new",
 		nshelper.ConfigPath, nshelper.ConfigPath+".new",
 		nshelper.MachineHelperPath, nshelper.MachineHelperPath+".new",
 	)
+	return err
 }
 
 // IsInstalled reports whether the sudoers rule, helper, and helper config all

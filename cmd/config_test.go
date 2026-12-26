@@ -36,7 +36,7 @@ func TestDBusServiceContentKeepsAbsoluteRoot(t *testing.T) {
 }
 
 // runSubcommand runs "config <parent> <name>" against a temp root and returns
-// the root and the reported messages.
+// the reported messages.
 func runSubcommand(t *testing.T, root string, parent *cobra.Command, name string) []string {
 	t.Helper()
 	rec := &messageRecorder{}
@@ -52,6 +52,35 @@ func runSubcommand(t *testing.T, root string, parent *cobra.Command, name string
 		t.Fatalf("%s %s: %v", parent.Use, name, err)
 	}
 	return rec.messages
+}
+
+func TestBrokerProxyDisableRemovesActivation(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	data := filepath.Join(home, ".local", "share")
+	t.Setenv("XDG_DATA_HOME", data)
+	services := filepath.Join(data, "dbus-1", "services")
+	activation := filepath.Join(services, "com.microsoft.identity.broker1.service")
+	const other = "org.example.Other.service"
+
+	runSubcommand(t, root, brokerProxyConfigCmd, "enable")
+	if info, err := os.Lstat(activation); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("enable did not install the activation file at %s: %v", activation, err)
+	}
+	if err := os.WriteFile(filepath.Join(services, other), []byte(other), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	runSubcommand(t, root, brokerProxyConfigCmd, "disable")
+	assertAbsent(t, activation)
+	assertState(t, services, other, other)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BrokerProxy {
+		t.Error("disable did not clear broker_proxy")
+	}
 }
 
 func TestScreencastProxyEnableDisable(t *testing.T) {

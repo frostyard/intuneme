@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-26",
+  "scope": "destroy",
+  "correction": "Warn when destroy skips enrollment cleanup or cannot remove an artifact. With --all, name the symlink target left untouched and report incomplete cleanup rather than an unqualified success.",
+  "evidence": "Review reproduced silent cleanup skips. TestDestroyPreservesFilesBehindSymlinkedStateParents, TestDestroyAllUnlinksIntuneHome and TestDestroyAllReportsFailedRemoval guard the warnings and incomplete summary.",
+  "promoted_to": "AGENTS.md"
+}
