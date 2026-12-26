@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/frostyard/clix"
 	"github.com/frostyard/intuneme/internal/broker"
@@ -23,17 +25,19 @@ var newDestroyRunner = func() runner.Runner { return &runner.SystemRunner{} }
 
 var destroyCmd = &cobra.Command{
 	Use:   "destroy",
-	Short: "Remove the container rootfs and all state",
-	Long: `Remove the container rootfs and all state.
+	Short: "Remove the container and clean up enrollment state",
+	Long: `Remove the container and clean up enrollment state.
 
-By default, removes the rootfs, udev rules, polkit rule, sudoers rule, and
-Intune enrollment state from ~/Intune. Other files in ~/Intune (Downloads,
-Edge profile) are preserved.
+By default, removes the rootfs, udev rules, polkit rule, and sudoers rule,
+and cleans Intune enrollment state from ~/Intune. Other files in ~/Intune
+(Downloads, Edge profile) are preserved. Cleanup skips entries with symlinked
+parents, including a symlinked ~/Intune, and warns about each skipped or failed
+entry.
 
 With --all, additionally removes the GNOME extension, polkit policy action,
 D-Bus broker service file, the ~/Intune directory, and the intuneme data root
-directory (default ~/.local/share/intuneme) entirely — a full uninstall of all
-intuneme artifacts.`,
+(default ~/.local/share/intuneme). If ~/Intune is a symlink, --all removes only
+the link, not its target.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		r := newDestroyRunner()
 		root := rootDir
@@ -49,6 +53,15 @@ intuneme artifacts.`,
 		if err != nil {
 			return err
 		}
+
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("cannot determine home directory: %w", err)
+		}
+		if !filepath.IsAbs(home) {
+			return fmt.Errorf("home directory is not an absolute path: %q", home)
+		}
+		intuneHome := filepath.Join(home, "Intune")
 
 		if clix.DryRun {
 			if cfg.BrokerProxy {
@@ -70,10 +83,10 @@ intuneme artifacts.`,
 				rep.Message("[dry-run] Would disable and remove GNOME extension")
 				rep.Message("[dry-run] Would remove polkit policy action")
 				rep.Message("[dry-run] Would remove D-Bus broker service file")
-				rep.Message("[dry-run] Would remove ~/Intune entirely")
+				rep.Message("[dry-run] Would remove ~/Intune (only the link if it is a symlink)")
 				rep.Message("[dry-run] Would remove %s entirely", root)
 			} else {
-				rep.Message("[dry-run] Would clean Intune state from ~/Intune")
+				cleanDestroyEnrollment(home, true)
 			}
 			return nil
 		}
@@ -135,16 +148,6 @@ intuneme artifacts.`,
 		// Remove config
 		_ = os.Remove(fmt.Sprintf("%s/config.toml", root))
 
-		// Clean intune state from ~/Intune (persists via bind mount)
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return fmt.Errorf("cannot determine home directory: %w", err)
-		}
-		if !filepath.IsAbs(home) {
-			return fmt.Errorf("home directory is not an absolute path: %q", home)
-		}
-		intuneHome := filepath.Join(home, "Intune")
-
 		if destroyAll {
 			// --all: remove all intuneme artifacts from the host.
 
@@ -166,7 +169,7 @@ intuneme artifacts.`,
 				rep.Message("Warning: failed to remove D-Bus service file: %v", err)
 			}
 
-			// Remove ~/Intune entirely.
+			// Remove ~/Intune, or unlink it if it is a symlink.
 			if err := os.RemoveAll(intuneHome); err != nil {
 				rep.Message("Warning: failed to remove %s: %v", intuneHome, err)
 			}
@@ -175,17 +178,9 @@ intuneme artifacts.`,
 			if err := os.RemoveAll(root); err != nil {
 				rep.Message("Warning: failed to remove %s: %v", root, err)
 			}
-		} else {
-			for _, path := range [][]string{
-				{".config", "intune"},
-				{".local", "share", "intune"},
-				{".local", "share", "intune-portal"},
-				{".local", "share", "keyrings"},
-				{".local", "state", "microsoft-identity-broker"},
-				{".cache", "intune-portal"},
-			} {
-				removeEnrollmentPath(home, path)
-			}
+		} else if !cleanDestroyEnrollment(home, false) {
+			rep.Message("Container rootfs removed; enrollment cleanup incomplete.")
+			return nil
 		}
 
 		rep.Message("Destroyed.")
@@ -193,32 +188,85 @@ intuneme artifacts.`,
 	},
 }
 
-// Open each parent below HOME without following symlinks, then remove the
-// listed entry relative to its open parent. RemoveAll does not follow a
-// symlink at the entry itself or inside its subtree.
-func removeEnrollmentPath(home string, path []string) {
+func cleanDestroyEnrollment(home string, dryRun bool) bool {
+	complete := true
+	for _, path := range []string{
+		"Intune/.config/intune",
+		"Intune/.local/share/intune",
+		"Intune/.local/share/intune-portal",
+		"Intune/.local/share/keyrings",
+		"Intune/.local/state/microsoft-identity-broker",
+		"Intune/.cache/intune-portal",
+	} {
+		if !cleanEnrollmentPath(home, path, dryRun) {
+			complete = false
+		}
+	}
+	return complete
+}
+
+func cleanEnrollmentPath(home, path string, dryRun bool) bool {
+	fullPath := filepath.Join(home, path)
+	skip := func(err error) bool {
+		if errors.Is(err, unix.ENOENT) {
+			return true // Nothing to clean.
+		}
+		if dryRun {
+			rep.Warning("[dry-run] Would skip enrollment cleanup for %q: %v", fullPath, err)
+		} else {
+			rep.Warning("Skipped enrollment cleanup for %q: %v", fullPath, err)
+		}
+		return false
+	}
+
+	fd, err := openEnrollmentParent(home, filepath.Dir(path))
+	if err != nil {
+		return skip(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	entry := filepath.Base(path)
+	var st unix.Stat_t
+	if err := unix.Fstatat(fd, entry, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return skip(err)
+	}
+	if dryRun {
+		rep.Message("[dry-run] Would attempt to remove enrollment entry %q", fullPath)
+		return true
+	}
+
+	if clix.Verbose {
+		rep.Message("Cleaning %q...", fullPath)
+	}
+	// Remove relative to the open parent. RemoveAll unlinks symlinks at
+	// the entry itself or inside its subtree without touching their targets.
+	if err := os.RemoveAll(fmt.Sprintf("/proc/self/fd/%d/%s", fd, entry)); err != nil {
+		rep.Warning("Failed enrollment cleanup for %q: %v", fullPath, err)
+		return false
+	}
+	return true
+}
+
+// Open each parent below HOME without following symlinks.
+func openEnrollmentParent(home, parent string) (int, error) {
 	const dirFlags = unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC
 	fd, err := unix.Open(home, dirFlags, 0)
 	if err != nil {
-		return
+		return -1, fmt.Errorf("open home directory %q: %w", home, err)
 	}
-	defer func() { _ = unix.Close(fd) }()
-	parents := append([]string{"Intune"}, path[:len(path)-1]...)
-	for _, part := range parents {
+	openedPath := home
+	for _, part := range strings.Split(parent, string(filepath.Separator)) {
+		openedPath = filepath.Join(openedPath, part)
 		next, err := unix.Openat(fd, part, dirFlags|unix.O_NOFOLLOW, 0)
-		if err != nil {
-			return
-		}
 		_ = unix.Close(fd)
+		if err != nil {
+			return -1, fmt.Errorf("open parent %q without following symlinks: %w", openedPath, err)
+		}
 		fd = next
 	}
-	if clix.Verbose {
-		rep.Message("Cleaning %s...", filepath.Join(home, "Intune", filepath.Join(path...)))
-	}
-	_ = os.RemoveAll(fmt.Sprintf("/proc/self/fd/%d/%s", fd, path[len(path)-1]))
+	return fd, nil
 }
 
 func init() {
-	destroyCmd.Flags().BoolVar(&destroyAll, "all", false, "remove all intuneme artifacts including GNOME extension, D-Bus service, and ~/Intune")
+	destroyCmd.Flags().BoolVar(&destroyAll, "all", false, "also remove the GNOME extension, D-Bus service, data root, and ~/Intune (only the link if symlinked)")
 	rootCmd.AddCommand(destroyCmd)
 }

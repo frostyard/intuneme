@@ -74,9 +74,9 @@ intuneme shell
 intune-portal
 ```
 
-`destroy` removes the rootfs, udev rules, polkit rule, and sudoers rule. It also cleans Intune enrollment state, keyrings, and broker state from `~/Intune/`. Other files in `~/Intune/` — Downloads, Edge profile, and so on — are preserved.
+`destroy` removes the rootfs, udev rules, polkit rule, and sudoers rule. It also cleans Intune enrollment state, keyrings, and broker state from `~/Intune/`, while preserving other files such as Downloads and the Edge profile. It skips any enrollment path with a symlinked parent, including when `~/Intune/` points to another disk. If `destroy` warns that cleanup was skipped or failed, check the reported paths for old enrollment state before running `init` again.
 
-To fully uninstall all intuneme artifacts from the host, including the GNOME extension, D-Bus service file, and the entire `~/Intune/` directory:
+To also remove the GNOME extension, D-Bus service file, data root, and `~/Intune/`, use `--all`. If `~/Intune/` is a symlink, this removes only the link and leaves the target and its files untouched:
 
 ```bash
 intuneme destroy --all

@@ -34,22 +34,10 @@ func (r *messageRecorder) Message(format string, args ...any) {
 }
 
 func TestDestroyDryRun(t *testing.T) {
-	rec := &messageRecorder{}
-	origRep := rep
-	rep = rec
-	defer func() { rep = origRep }()
-
-	origDryRun := clix.DryRun
+	home, root, rec := setupDestroy(t, false)
 	clix.DryRun = true
-	defer func() { clix.DryRun = origDryRun }()
-
-	origAll := destroyAll
-	destroyAll = false
-	defer func() { destroyAll = origAll }()
-
-	origRoot := rootDir
-	rootDir = t.TempDir()
-	defer func() { rootDir = origRoot }()
+	entry := filepath.Join(home, "Intune/.config/intune")
+	writeDestroyFixture(t, entry, "reg.toml")
 
 	if err := destroyCmd.RunE(destroyCmd, nil); err != nil {
 		t.Fatalf("destroy --dry-run failed: %v", err)
@@ -61,7 +49,7 @@ func TestDestroyDryRun(t *testing.T) {
 		"Would remove udev rules",
 		"Would remove polkit rule",
 		"Would remove rootfs at",
-		"Would clean Intune state from ~/Intune",
+		fmt.Sprintf("Would attempt to remove enrollment entry %q", entry),
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("dry-run output missing %q\ngot:\n%s", want, joined)
@@ -73,31 +61,25 @@ func TestDestroyDryRun(t *testing.T) {
 		"Would disable and remove GNOME extension",
 		"Would remove polkit policy action",
 		"Would remove D-Bus broker service file",
-		"Would remove ~/Intune entirely",
+		"Would remove ~/Intune",
+		"Intune/.cache/intune-portal", // Absent enrollment entries are silent.
 	} {
 		if strings.Contains(joined, notWant) {
 			t.Errorf("dry-run output should not contain %q without --all\ngot:\n%s", notWant, joined)
 		}
 	}
+	if len(rec.warnings) > 0 {
+		t.Errorf("unexpected warnings: %v", rec.warnings)
+	}
+	assertState(t, entry, "reg.toml", "reg.toml")
+	if _, err := os.Stat(filepath.Join(root, "rootfs")); err != nil {
+		t.Fatalf("dry-run changed the rootfs: %v", err)
+	}
 }
 
 func TestDestroyDryRunAll(t *testing.T) {
-	rec := &messageRecorder{}
-	origRep := rep
-	rep = rec
-	defer func() { rep = origRep }()
-
-	origDryRun := clix.DryRun
+	_, _, rec := setupDestroy(t, true)
 	clix.DryRun = true
-	defer func() { clix.DryRun = origDryRun }()
-
-	origAll := destroyAll
-	destroyAll = true
-	defer func() { destroyAll = origAll }()
-
-	origRoot := rootDir
-	rootDir = t.TempDir()
-	defer func() { rootDir = origRoot }()
 
 	if err := destroyCmd.RunE(destroyCmd, nil); err != nil {
 		t.Fatalf("destroy --all --dry-run failed: %v", err)
@@ -112,14 +94,14 @@ func TestDestroyDryRunAll(t *testing.T) {
 		"Would disable and remove GNOME extension",
 		"Would remove polkit policy action",
 		"Would remove D-Bus broker service file",
-		"Would remove ~/Intune entirely",
+		"Would remove ~/Intune (only the link if it is a symlink)",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("--all dry-run output missing %q\ngot:\n%s", want, joined)
 		}
 	}
 
-	if strings.Contains(joined, "Would clean Intune state from ~/Intune") {
+	if strings.Contains(joined, "Would attempt to remove enrollment entry") {
 		t.Errorf("--all dry-run should not contain default cleanup message\ngot:\n%s", joined)
 	}
 }
@@ -150,7 +132,7 @@ func (r *destroyRecreateRunner) Run(name string, args ...string) ([]byte, error)
 
 func (r *destroyRecreateRunner) RunAttached(string, ...string) error { return nil }
 
-func setupDestroy(t *testing.T, all bool) (home, root string) {
+func setupDestroy(t *testing.T, all bool) (home, root string, rec *initTestReporter) {
 	t.Helper()
 	home, root = t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
@@ -159,13 +141,15 @@ func setupDestroy(t *testing.T, all bool) (home, root string) {
 	recreateMust(t, os.Mkdir(active, 0o755))
 	writeRootfsConfig(t, root, active)
 	useRootDir(t, root)
-	useInitTestReporter(t)
+	rec = useInitTestReporter(t)
 
-	origRunner, origDry, origAll := newDestroyRunner, clix.DryRun, destroyAll
+	origRunner, origDry, origVerbose, origAll := newDestroyRunner, clix.DryRun, clix.Verbose, destroyAll
 	newDestroyRunner = func() runner.Runner { return &destroyRecreateRunner{active: active} }
-	clix.DryRun, destroyAll = false, all
-	t.Cleanup(func() { newDestroyRunner, clix.DryRun, destroyAll = origRunner, origDry, origAll })
-	return home, root
+	clix.DryRun, clix.Verbose, destroyAll = false, false, all
+	t.Cleanup(func() {
+		newDestroyRunner, clix.DryRun, clix.Verbose, destroyAll = origRunner, origDry, origVerbose, origAll
+	})
+	return home, root, rec
 }
 
 func writeDestroyFixture(t *testing.T, base, name string) {
@@ -181,7 +165,7 @@ func TestDestroyFileScope(t *testing.T) {
 		all  bool
 	}{{"plain", false}, {"all", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			home, root := setupDestroy(t, tc.all)
+			home, root, rec := setupDestroy(t, tc.all)
 			// These are the enrollment directories listed in the storage reference.
 			state := []string{
 				"Intune/.config/intune",
@@ -215,6 +199,9 @@ func TestDestroyFileScope(t *testing.T) {
 
 			recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
 
+			if len(rec.warnings) > 0 || !strings.Contains(strings.Join(rec.messages, "\n"), "Destroyed.") {
+				t.Errorf("successful destroy: messages %v, warnings %v", rec.messages, rec.warnings)
+			}
 			assertAbsent(t, filepath.Join(root, "rootfs"))
 			assertAbsent(t, filepath.Join(root, "config.toml"))
 			for _, name := range alwaysKeep {
@@ -240,23 +227,115 @@ func TestDestroyFileScope(t *testing.T) {
 
 func TestDestroyPreservesFilesBehindSymlinkedStateParents(t *testing.T) {
 	for _, tc := range []struct {
-		name, link, target, file string
+		name, link, target string
+		files, skipped     []string
 	}{
-		{"intune-home", "Intune", "Downloads", "Downloads/.config/intune/notes.txt"},
-		{"state-parent", "Intune/.local/share", "../Downloads", "Intune/Downloads/intune/notes.txt"},
+		{
+			name: "intune-home", link: "Intune", target: "Downloads",
+			files: []string{"Downloads/.config/intune/reg.toml", "Downloads/.local/share/keyrings/login.keyring"},
+			skipped: []string{".config/intune", ".local/share/intune", ".local/share/intune-portal",
+				".local/share/keyrings", ".local/state/microsoft-identity-broker", ".cache/intune-portal"},
+		},
+		{
+			name: "state-parent", link: "Intune/.local/share", target: "../Downloads",
+			files:   []string{"Intune/Downloads/intune/notes.txt"},
+			skipped: []string{".local/share/intune", ".local/share/intune-portal", ".local/share/keyrings"},
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			home, _ := setupDestroy(t, false)
-			writeDestroyFixture(t, home, tc.file)
-			link := filepath.Join(home, tc.link)
-			recreateMust(t, os.MkdirAll(filepath.Dir(link), 0o755))
-			recreateMust(t, os.Symlink(tc.target, link))
+		for _, mode := range []string{"plain", "dry-run"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				home, _, rec := setupDestroy(t, false)
+				dryRun := mode == "dry-run"
+				clix.DryRun = dryRun
+				for _, file := range tc.files {
+					writeDestroyFixture(t, home, file)
+				}
+				link := filepath.Join(home, tc.link)
+				recreateMust(t, os.MkdirAll(filepath.Dir(link), 0o755))
+				recreateMust(t, os.Symlink(tc.target, link))
 
-			recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+				recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
 
-			assertState(t, home, tc.file, tc.file)
-		})
+				for _, file := range tc.files {
+					assertState(t, home, file, file)
+				}
+				messages := strings.Join(rec.messages, "\n")
+				warnings := strings.Join(rec.warnings, "\n")
+				if len(rec.warnings) != len(tc.skipped) {
+					t.Errorf("wanted %d warnings, got %q", len(tc.skipped), warnings)
+				}
+				for _, entry := range tc.skipped {
+					path := filepath.Join(home, "Intune", entry)
+					want := fmt.Sprintf("Skipped enrollment cleanup for %q", path)
+					if dryRun {
+						want = fmt.Sprintf("[dry-run] Would skip enrollment cleanup for %q", path)
+					}
+					if !strings.Contains(warnings, want) || strings.Contains(messages, path) {
+						t.Errorf("want %q only as a warning; messages %q, warnings %q", want, messages, warnings)
+					}
+				}
+				if strings.Contains(messages, "Would clean Intune state") || strings.Contains(messages, "Destroyed.") ||
+					strings.Contains(messages, "enrollment cleanup incomplete") == dryRun {
+					t.Errorf("misleading destroy output: %q", messages)
+				}
+			})
+		}
 	}
+}
+
+func TestDestroyReportsFailedEnrollmentRemoval(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove files in read-only directories")
+	}
+	home, _, rec := setupDestroy(t, false)
+	blocked := filepath.Join(home, "Intune/.config/intune")
+	writeDestroyFixture(t, blocked, "reg.toml")
+	recreateMust(t, os.Chmod(blocked, 0o555))
+	t.Cleanup(func() { recreateMust(t, os.Chmod(blocked, 0o755)) })
+	writeDestroyFixture(t, home, "Intune/.cache/intune-portal/state")
+
+	recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+
+	assertState(t, blocked, "reg.toml", "reg.toml")
+	assertAbsent(t, filepath.Join(home, "Intune/.cache/intune-portal"))
+	want := fmt.Sprintf("Failed enrollment cleanup for %q:", blocked)
+	if len(rec.warnings) != 1 || !strings.HasPrefix(rec.warnings[0], want) {
+		t.Errorf("expected one warning starting with %q, got %q", want, rec.warnings)
+	}
+	messages := strings.Join(rec.messages, "\n")
+	if !strings.Contains(messages, "enrollment cleanup incomplete") || strings.Contains(messages, "Destroyed.") {
+		t.Errorf("misleading destroy output: %q", messages)
+	}
+}
+
+func TestDestroyUnlinksEnrollmentSymlinks(t *testing.T) {
+	home, _, rec := setupDestroy(t, false)
+	writeDestroyFixture(t, home, "Downloads/notes.txt")
+	for _, link := range []string{"Intune/.config/intune", "Intune/.local/share/keyrings/nested"} {
+		path := filepath.Join(home, link)
+		recreateMust(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		recreateMust(t, os.Symlink(filepath.Join(home, "Downloads"), path))
+	}
+
+	recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+
+	assertAbsent(t, filepath.Join(home, "Intune/.config/intune"))
+	assertAbsent(t, filepath.Join(home, "Intune/.local/share/keyrings"))
+	assertState(t, home, "Downloads/notes.txt", "Downloads/notes.txt")
+	if len(rec.warnings) > 0 {
+		t.Errorf("unexpected warnings: %v", rec.warnings)
+	}
+}
+
+func TestDestroyAllUnlinksIntuneHome(t *testing.T) {
+	home, _, _ := setupDestroy(t, true)
+	writeDestroyFixture(t, home, "disk/Intune/.config/intune/reg.toml")
+	recreateMust(t, os.Symlink("disk/Intune", filepath.Join(home, "Intune")))
+
+	recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+
+	assertAbsent(t, filepath.Join(home, "Intune"))
+	assertState(t, home, "disk/Intune/.config/intune/reg.toml", "disk/Intune/.config/intune/reg.toml")
 }
 
 func TestDestroyRemovesRetainedRootfs(t *testing.T) {

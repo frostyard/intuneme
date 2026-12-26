@@ -106,9 +106,9 @@ Graceful shutdown via `runStop()` (shared between `stop` command and internal us
 
 ## `intuneme destroy`
 
-Removes container and host modifications. By default preserves user files in `~/Intune`; with `--all` performs a full uninstall.
+Removes container and host modifications. By default preserves user files in `~/Intune`; `--all` additionally removes the home and data directories and other host artifacts.
 
-**Flags:** `--all` (full uninstall — remove all intuneme artifacts including GNOME extension, D-Bus service, and `~/Intune`)
+**Flags:** `--all` (also remove the GNOME extension, D-Bus service, data root, and `~/Intune`; remove only the link if `~/Intune` is a symlink)
 
 **Flow (default):**
 
@@ -125,14 +125,14 @@ Removes container and host modifications. By default preserves user files in `~/
    - `.local/share/keyrings/` (gnome-keyring)
    - `.local/state/microsoft-identity-broker/` (broker state)
    - `.cache/intune-portal/` (cache)
-9. **Preserve user files** — Downloads, documents, etc. remain in `~/Intune`. Enrollment cleanup skips paths with a symlinked parent below `HOME`, including a symlinked `~/Intune`. It deletes relative to the open parent rather than resolving the path again.
+9. **Preserve user files** — Downloads, documents, etc. remain in `~/Intune`. Enrollment cleanup opens each parent with `O_NOFOLLOW` below `HOME`, including `~/Intune`, and deletes relative to the open parent rather than resolving the path again. It warns with the path of each skipped entry or failed removal, and reports incomplete cleanup even though the rootfs is gone. Missing entries are silent. Dry-run uses the same parent walk and inspects the entry without following a symlink or trying to remove it.
 
 **Additional steps with `--all`** (replaces steps 8–9):
 
 8. **Disable and remove GNOME extension** — `gnome-extensions disable` + remove `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/` (best-effort, GNOME may not be running)
 9. **Remove polkit policy action** — Delete `/etc/polkit-1/actions/org.frostyard.intuneme.policy` (installed by `extension install`)
 10. **Remove D-Bus broker service file** — Delete the user-level D-Bus activation file for `com.microsoft.identity.broker1`
-11. **Remove `~/Intune` entirely** — All user files, Downloads, etc.
+11. **Remove `~/Intune`** — Remove its contents if it is a directory; unlink it without touching its target if it is a symlink.
 12. **Remove data root entirely** — Delete `~/.local/share/intuneme/` (rootfs already removed above)
 
 ## `intuneme recreate`

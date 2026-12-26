@@ -47,9 +47,9 @@ The data root can be overridden with `--root <path>` on any command.
 `~/Intune/` on the host is bind-mounted as `/home/<user>/` inside the container — the container user's home directory. This means enrollment state, browser profiles, keyring data, and downloads all live on the host filesystem and survive container rebuilds.
 
 !!! note
-    `intuneme destroy` removes the rootfs, udev rules, polkit rule, and sudoers rule. It also cleans Intune enrollment state from `~/Intune/`, including `.config/intune/`, `.local/share/intune/`, `.local/share/intune-portal/`, `.local/share/keyrings/`, `.local/state/microsoft-identity-broker/`, and `.cache/intune-portal/`. Other files in `~/Intune/` (Downloads, Edge profile, etc.) are preserved. Enrollment cleanup does not follow symlinks below your home directory; if `~/Intune/` is itself a symlink, plain `destroy` leaves its target alone.
+    `intuneme destroy` removes the rootfs, udev rules, polkit rule, and sudoers rule. It also cleans Intune enrollment state from `~/Intune/`, including `.config/intune/`, `.local/share/intune/`, `.local/share/intune-portal/`, `.local/share/keyrings/`, `.local/state/microsoft-identity-broker/`, and `.cache/intune-portal/`. Other files in `~/Intune/` (Downloads, Edge profile, etc.) are preserved. Enrollment cleanup does not follow symlinks below your home directory. If a parent is a symlink (including `~/Intune/`), `destroy` skips the affected entries and warns with their paths. It also warns when an entry cannot be removed. Symlinks at the enrollment entries themselves or within them are removed without touching their targets.
 
-    `intuneme destroy --all` additionally removes the GNOME extension, polkit policy action, D-Bus broker service file, the entire `~/Intune/` directory, and the entire data root directory (default `~/.local/share/intuneme/`) — a full uninstall of all intuneme artifacts from the host.
+    `intuneme destroy --all` additionally removes the GNOME extension, polkit policy action, D-Bus broker service file, the `~/Intune/` directory, and the entire data root directory (default `~/.local/share/intuneme/`). If `~/Intune/` is a symlink, `--all` removes only the link and leaves its target untouched.
 
 ## What persists across `recreate`
 
