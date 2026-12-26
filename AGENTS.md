@@ -51,6 +51,13 @@ Key design points:
 - **Binary stays out of the rootfs.** The server binary lives on the host (`mcp_binary` config key or `--binary`). Its directory is bind-mounted read-only at `/opt/intuneme-mcp` by a scoped root-owned machine helper (`machine-exec bind <dir>`), which validates that the directory is owned by the host user and forces `--read-only` and the fixed destination. The bind is runtime-only and re-established on demand, so it **survives `intuneme recreate`** — nothing is added to `ubuntu-intune/`.
 - **Server-agnostic.** No assumption about a particular tool; any self-contained MCP server works. The server's own arguments come from the `mcp_args` config key (e.g. `["mcp"]` for `workiq mcp`), with trailing `intuneme mcp -- args...` overriding them — this keeps the VS Code config to just `["mcp"]`. A `DOTNET_BUNDLE_EXTRACT_BASE_DIR` env var is set (harmless for non-.NET) so single-file .NET servers extract to ephemeral `/tmp` and the mount can stay read-only.
 
+## Device hotplug
+
+Keep the Yubico vendor filter on both startup detection and the udev `add`
+rules. The hidraw `remove` rule cannot depend on vendor metadata; it invokes
+only removal and the helper checks the forwarded-device state before deleting
+a node. See [Device Hotplug Forwarding](docs/design/overview.md#device-hotplug-forwarding).
+
 ## Problem records
 
 intuneme writes panics and 4 coded internal errors to the local journal with `github.com/frostyard/std/problems` (`internal/problemrec`, ADR-0003, core ADR-0069). Rules:

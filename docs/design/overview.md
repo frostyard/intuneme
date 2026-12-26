@@ -199,7 +199,9 @@ YubiKeys and video capture devices (webcams) can be forwarded into the running c
 
 **Udev hotplug flow:** The helper script at `/usr/local/lib/intuneme/usb-hotplug` (bash, rendered from `internal/udev/usb-hotplug.sh.tmpl`) is triggered by udev rules when devices are added/removed. It re-implements the same six steps as `ForwardDevice()` in shell (udev `RUN+=` handlers can't call the Go binary — no config, no sudo, tight timeout), including the `machinectl show -p Unit` lookup, and logs to the journal under the `intuneme-hotplug` tag. A `set-property` failure is logged loudly rather than swallowed, because it is the difference between a working and a dead device. Both paths locate the container's init process via the machine's leader PID for namespace entry.
 
-The USB `remove` rule matches on kernel-supplied uevent variables (`ENV{DEVTYPE}=="usb_device"`, `ENV{PRODUCT}=="1050/*"`) and rebuilds the node path from `%E{BUSNUM}`/`%E{DEVNUM}` rather than relying on udev-db properties (`ID_VENDOR_ID`, `DEVNAME`), which proved unreliable on remove and left stale `/dev/bus/usb/BBB/DDD` nodes and state files behind after a re-enumeration. The hidraw remove rule uses `%k` (kernel name) and is unaffected.
+The USB `remove` rule matches on kernel-supplied uevent variables (`ENV{DEVTYPE}=="usb_device"`, `ENV{PRODUCT}=="1050/*"`) and rebuilds the node path from `%E{BUSNUM}`/`%E{DEVNUM}` rather than relying on udev-db properties (`ID_VENDOR_ID`, `DEVNAME`), which proved unreliable on remove and left stale `/dev/bus/usb/BBB/DDD` nodes and state files behind after a re-enumeration.
+
+The hidraw `add` rule still checks the USB parent's `idVendor` for `1050`. The hidraw `remove` rule uses `%k` (kernel name) without a vendor match: systemd 257 does not provide `ID_VENDOR_ID` for hidraw. The helper only removes nodes with a matching record under `/run/intuneme/devices/`, written by either start-time forwarding or the hotplug add handler. An untracked node is left alone.
 
 ### Nvidia GPU Support
 

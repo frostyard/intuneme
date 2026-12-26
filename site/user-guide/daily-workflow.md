@@ -78,7 +78,7 @@ Shows whether the container is initialized, whether it is running, and the state
 intuneme stop
 ```
 
-Shuts down the container and removes the udev hotplug rules. Enrollment state and browser profiles in `~/Intune/` are always preserved.
+Shuts down the container, removes the udev hotplug rules, and stops any enabled proxies. Enrollment state and browser profiles in `~/Intune/` are always preserved.
 
 ## Typical session
 
