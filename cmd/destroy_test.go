@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/frostyard/clix"
 	"github.com/frostyard/intuneme/internal/runner"
+	"github.com/frostyard/intuneme/internal/udev"
 )
 
 // messageRecorder captures Message calls for test assertions.
@@ -117,11 +119,15 @@ func TestDestroyHelpShowsAllFlag(t *testing.T) {
 type destroyRecreateRunner struct {
 	runner.Runner
 	active, previous string
+	failRemove       string
 }
 
 func (r *destroyRecreateRunner) Run(name string, args ...string) ([]byte, error) {
 	if name == "machinectl" {
 		return nil, errors.New("machine not registered")
+	}
+	if name == "sudo" && len(args) > 2 && args[0] == "rm" && slices.Contains(args[2:], r.failRemove) {
+		return nil, errors.New("simulated removal failure")
 	}
 	if name == "sudo" && len(args) == 3 && args[0] == "rm" && args[1] == "-rf" &&
 		(args[2] == r.active || args[2] == r.previous) {
@@ -328,14 +334,89 @@ func TestDestroyUnlinksEnrollmentSymlinks(t *testing.T) {
 }
 
 func TestDestroyAllUnlinksIntuneHome(t *testing.T) {
-	home, _, _ := setupDestroy(t, true)
-	writeDestroyFixture(t, home, "disk/Intune/.config/intune/reg.toml")
-	recreateMust(t, os.Symlink("disk/Intune", filepath.Join(home, "Intune")))
+	for _, mode := range []string{"destroy", "dry-run"} {
+		t.Run(mode, func(t *testing.T) {
+			home, root, rec := setupDestroy(t, true)
+			clix.DryRun = mode == "dry-run"
+			link := filepath.Join(home, "Intune")
+			target := filepath.Join(home, "disk/Intune")
+			writeDestroyFixture(t, filepath.Join(target, ".config/intune"), "reg.toml")
+			recreateMust(t, os.Symlink("disk/Intune", link))
+
+			recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+
+			assertState(t, filepath.Join(target, ".config/intune"), "reg.toml", "reg.toml")
+			warnings := strings.Join(rec.warnings, "\n")
+			if !strings.Contains(warnings, fmt.Sprintf("target %q", target)) {
+				t.Errorf("warning did not name preserved target %q: %q", target, warnings)
+			}
+			if clix.DryRun {
+				if got, err := os.Readlink(link); err != nil || got != "disk/Intune" {
+					t.Errorf("dry-run changed symlink: readlink = %q, %v", got, err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "rootfs")); err != nil {
+					t.Fatalf("dry-run changed the rootfs: %v", err)
+				}
+				return
+			}
+			assertAbsent(t, link)
+			assertAbsent(t, root)
+			assertDestroyAllIncomplete(t, rec)
+		})
+	}
+}
+
+func TestDestroyAllReportsFailedRemoval(t *testing.T) {
+	home, root, rec := setupDestroy(t, true)
+	// A non-empty directory cannot be removed as a file, even by root.
+	blocked := filepath.Join(home, ".local/share/dbus-1/services/com.microsoft.identity.broker1.service")
+	writeDestroyFixture(t, blocked, "keep")
+	writeDestroyFixture(t, home, "Intune/.config/intune/reg.toml")
 
 	recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
 
+	assertState(t, blocked, "keep", "keep")
 	assertAbsent(t, filepath.Join(home, "Intune"))
-	assertState(t, home, "disk/Intune/.config/intune/reg.toml", "disk/Intune/.config/intune/reg.toml")
+	assertAbsent(t, root)
+	warnings := strings.Join(rec.warnings, "\n")
+	if !strings.Contains(warnings, blocked) {
+		t.Errorf("warning did not name failed removal %q: %q", blocked, warnings)
+	}
+	assertDestroyAllIncomplete(t, rec)
+}
+
+func TestDestroyAllReportsFailedHostRemovals(t *testing.T) {
+	for _, tc := range []struct {
+		artifact, path string
+	}{
+		{"udev artifacts", udev.StateDir},
+		{"polkit rule", "/etc/polkit-1/rules.d/50-intuneme.rules"},
+		{"sudoers rule and helpers", "/etc/sudoers.d/intuneme-exec"},
+		{"polkit policy action", "/etc/polkit-1/actions/org.frostyard.intuneme.policy"},
+	} {
+		t.Run(tc.artifact, func(t *testing.T) {
+			_, root, rec := setupDestroy(t, true)
+			newDestroyRunner = func() runner.Runner {
+				return &destroyRecreateRunner{active: filepath.Join(root, "rootfs"), failRemove: tc.path}
+			}
+
+			recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+
+			assertAbsent(t, root)
+			if warnings := strings.Join(rec.warnings, "\n"); !strings.Contains(warnings, "Failed to remove "+tc.artifact) {
+				t.Errorf("warning did not name %s: %q", tc.artifact, warnings)
+			}
+			assertDestroyAllIncomplete(t, rec)
+		})
+	}
+}
+
+func assertDestroyAllIncomplete(t *testing.T, rec *initTestReporter) {
+	t.Helper()
+	messages := strings.Join(rec.messages, "\n")
+	if !strings.Contains(messages, "cleanup incomplete") || strings.Contains(messages, "Destroyed.") {
+		t.Errorf("misleading destroy --all output: %q", messages)
+	}
 }
 
 func TestDestroyRemovesRetainedRootfs(t *testing.T) {

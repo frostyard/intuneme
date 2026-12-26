@@ -2,6 +2,7 @@ package udev
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -113,28 +114,34 @@ func remove(r runner.Runner, exists func(string) bool) error {
 	videoRulesExisted := exists(VideoRulesPath())
 	scriptExisted := exists(ScriptPath())
 
+	var errs []error
+	removePath := func(flag, path string) {
+		if _, err := r.Run("sudo", "rm", flag, path); err != nil {
+			errs = append(errs, fmt.Errorf("remove %s: %w", path, err))
+		}
+	}
 	if yubikeyRulesExisted {
-		_, _ = r.Run("sudo", "rm", "-f", RulesPath())
+		removePath("-f", RulesPath())
 	}
 	if videoRulesExisted {
-		_, _ = r.Run("sudo", "rm", "-f", VideoRulesPath())
+		removePath("-f", VideoRulesPath())
 	}
 	if scriptExisted {
-		_, _ = r.Run("sudo", "rm", "-f", ScriptPath())
+		removePath("-f", ScriptPath())
 	}
 
 	// Clean up empty script directory (ignore errors — may not be empty).
 	_, _ = r.Run("sudo", "rmdir", ScriptDir)
 
 	// Clean up state directory.
-	_, _ = r.Run("sudo", "rm", "-rf", StateDir)
+	removePath("-rf", StateDir)
 
 	// Reload udev rules if we removed any rule file.
 	if yubikeyRulesExisted || videoRulesExisted {
 		_, _ = r.Run("sudo", "udevadm", "control", "--reload-rules")
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 // IsInstalled reports whether any udev rules files are installed.

@@ -270,7 +270,9 @@ func TestInstall_RejectsUnsafeConfig(t *testing.T) {
 
 func TestRemove_RemovesRuleHelperAndConfig(t *testing.T) {
 	r := newMockRunner()
-	Remove(r)
+	if err := Remove(r); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(r.commands) != 1 {
 		t.Fatalf("expected a single rm command, got: %v", r.commands)

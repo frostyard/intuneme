@@ -106,7 +106,7 @@ Graceful shutdown via `runStop()` (shared between `stop` command and internal us
 
 ## `intuneme destroy`
 
-Removes container and host modifications. By default preserves user files in `~/Intune`; `--all` additionally removes the home and data directories and other host artifacts.
+Removes container and host modifications. By default preserves user files in `~/Intune`; `--all` additionally removes `~/Intune`, the data directory, and other host artifacts.
 
 **Flags:** `--all` (also remove the GNOME extension, D-Bus service, data root, and `~/Intune`; remove only the link if `~/Intune` is a symlink)
 
@@ -114,7 +114,7 @@ Removes container and host modifications. By default preserves user files in `~/
 
 1. **Stop broker, notify and screencast proxies** (each if enabled) — Kill process by PID file
 2. **Stop container and remove the retained recreate sibling** — Call `nspawn.StopAndWait()` if running, then validate the recreate record and remove its sibling before removing the active tree.
-3. **Remove udev rules** — Delete hotplug rules and helper script via `udev.Remove()` (graceful, handles missing files)
+3. **Remove udev rules** — Delete hotplug rules, helper script and device state via `udev.Remove()` (handles missing files; reports removal failures)
 4. **Remove polkit rule** — Delete `/etc/polkit-1/rules.d/50-intuneme.rules`
 5. **Remove sudoers rule + helpers**: Delete `/etc/sudoers.d/intuneme-exec`, `/usr/local/libexec/intuneme/nsenter-exec`, `machine-exec`, and `nsenter-exec.toml` (`sudoers.Remove`)
 6. **Delete the active rootfs** — `sudo rm -rf` the rootfs directory, through `cmd.removeRootfs`, which checks `config.ValidateRootfsPath` again before the delete and runs no command when it refuses
@@ -129,11 +129,13 @@ Removes container and host modifications. By default preserves user files in `~/
 
 **Additional steps with `--all`** (replaces steps 8–9):
 
-8. **Disable and remove GNOME extension** — `gnome-extensions disable` + remove `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/` (best-effort, GNOME may not be running)
+8. **Disable and remove GNOME extension** — Try `gnome-extensions disable` (best-effort, GNOME may not be running), then remove `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/`
 9. **Remove polkit policy action** — Delete `/etc/polkit-1/actions/org.frostyard.intuneme.policy` (installed by `extension install`)
 10. **Remove D-Bus broker service file** — Delete the user-level D-Bus activation file for `com.microsoft.identity.broker1`
-11. **Remove `~/Intune`** — Remove its contents if it is a directory; unlink it without touching its target if it is a symlink.
+11. **Remove `~/Intune`** — Remove its contents if it is a directory; if it is a symlink, read the stored target without resolving it, unlink only `~/Intune`, and warn with the target path left behind. Dry-run names that same target without unlinking.
 12. **Remove data root entirely** — Delete `~/.local/share/intuneme/` (rootfs already removed above)
+
+A skipped symlink target or a failed artifact removal produces a warning and an incomplete-cleanup summary rather than `Destroyed.`.
 
 ## `intuneme recreate`
 

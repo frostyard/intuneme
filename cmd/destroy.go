@@ -37,7 +37,8 @@ entry.
 With --all, additionally removes the GNOME extension, polkit policy action,
 D-Bus broker service file, the ~/Intune directory, and the intuneme data root
 (default ~/.local/share/intuneme). If ~/Intune is a symlink, --all removes only
-the link, not its target.`,
+the link and warns with the target path left untouched. If cleanup is incomplete,
+it reports that instead of a full success.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		r := newDestroyRunner()
 		root := rootDir
@@ -83,7 +84,7 @@ the link, not its target.`,
 				rep.Message("[dry-run] Would disable and remove GNOME extension")
 				rep.Message("[dry-run] Would remove polkit policy action")
 				rep.Message("[dry-run] Would remove D-Bus broker service file")
-				rep.Message("[dry-run] Would remove ~/Intune (only the link if it is a symlink)")
+				cleanDestroyIntuneHome(intuneHome, true)
 				rep.Message("[dry-run] Would remove %s entirely", root)
 			} else {
 				cleanDestroyEnrollment(home, true)
@@ -125,18 +126,26 @@ the link, not its target.`,
 			return fmt.Errorf("remove recreate sibling: %w", err)
 		}
 
+		incomplete := false
+		warnIncomplete := func(format string, args ...any) {
+			rep.Warning(format, args...)
+			incomplete = true
+		}
+
 		// Remove udev rules and hotplug artifacts.
 		if err := udev.Remove(r); err != nil {
-			rep.Message("Warning: failed to remove udev rules: %v", err)
+			warnIncomplete("Failed to remove udev artifacts: %v", err)
 		}
 
 		// Remove polkit rule installed by init.
 		if _, err := r.Run("sudo", "rm", "-f", "/etc/polkit-1/rules.d/50-intuneme.rules"); err != nil {
-			rep.Message("Warning: failed to remove polkit rule: %v", err)
+			warnIncomplete("Failed to remove polkit rule: %v", err)
 		}
 
 		// Remove sudoers rule installed by init.
-		sudoers.Remove(r)
+		if err := sudoers.Remove(r); err != nil {
+			warnIncomplete("Failed to remove sudoers rule and helpers: %v", err)
+		}
 
 		// Remove rootfs with sudo (owned by root after nspawn use)
 		rep.Message("Removing %s...", root)
@@ -145,8 +154,9 @@ the link, not its target.`,
 			return fmt.Errorf("rm rootfs failed: %w\n%s", err, out)
 		}
 
-		// Remove config
-		_ = os.Remove(fmt.Sprintf("%s/config.toml", root))
+		if err := os.Remove(filepath.Join(root, "config.toml")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			warnIncomplete("Failed to remove config: %v", err)
+		}
 
 		if destroyAll {
 			// --all: remove all intuneme artifacts from the host.
@@ -155,37 +165,81 @@ the link, not its target.`,
 			_ = r.RunAttached("gnome-extensions", "disable", extensionUUID)
 			extDir := filepath.Join(home, ".local", "share", "gnome-shell", "extensions", extensionUUID)
 			if err := os.RemoveAll(extDir); err != nil {
-				rep.Message("Warning: failed to remove GNOME extension: %v", err)
+				warnIncomplete("Failed to remove GNOME extension %q: %v", extDir, err)
 			}
 
 			// Remove polkit policy action installed by extension install.
 			if _, err := r.Run("sudo", "rm", "-f", "/etc/polkit-1/actions/org.frostyard.intuneme.policy"); err != nil {
-				rep.Message("Warning: failed to remove polkit policy action: %v", err)
+				warnIncomplete("Failed to remove polkit policy action: %v", err)
 			}
 
 			// Remove D-Bus service activation file.
 			dbusPath := broker.DBusServiceFilePath()
 			if err := os.Remove(dbusPath); err != nil && !os.IsNotExist(err) {
-				rep.Message("Warning: failed to remove D-Bus service file: %v", err)
+				warnIncomplete("Failed to remove D-Bus service file %q: %v", dbusPath, err)
 			}
 
-			// Remove ~/Intune, or unlink it if it is a symlink.
-			if err := os.RemoveAll(intuneHome); err != nil {
-				rep.Message("Warning: failed to remove %s: %v", intuneHome, err)
+			if !cleanDestroyIntuneHome(intuneHome, false) {
+				incomplete = true
 			}
 
-			// Remove data root directory entirely (rootfs already removed with sudo above).
+			// Remove data root directory entirely (rootfs already removed above).
 			if err := os.RemoveAll(root); err != nil {
-				rep.Message("Warning: failed to remove %s: %v", root, err)
+				warnIncomplete("Failed to remove %q: %v", root, err)
 			}
-		} else if !cleanDestroyEnrollment(home, false) {
-			rep.Message("Container rootfs removed; enrollment cleanup incomplete.")
-			return nil
+		} else {
+			if !cleanDestroyEnrollment(home, false) && !incomplete {
+				rep.Message("Container rootfs removed; enrollment cleanup incomplete.")
+				return nil
+			}
 		}
 
-		rep.Message("Destroyed.")
+		if incomplete {
+			rep.Message("Container rootfs removed; cleanup incomplete.")
+		} else {
+			rep.Message("Destroyed.")
+		}
 		return nil
 	},
+}
+
+func cleanDestroyIntuneHome(path string, dryRun bool) bool {
+	// Read just the link text, never resolving or inspecting the target.
+	target, err := os.Readlink(path)
+	switch {
+	case err == nil:
+		if !filepath.IsAbs(target) {
+			// Don't clean away '..': it may come after another symlink.
+			target = strings.TrimSuffix(filepath.Dir(path), string(filepath.Separator)) + string(filepath.Separator) + target
+		}
+		if dryRun {
+			rep.Warning("[dry-run] Would unlink %q and leave target %q untouched", path, target)
+		} else {
+			if err := unix.Unlink(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				rep.Warning("Failed to unlink %q: %v", path, err)
+			}
+			rep.Warning("Left symlink target %q untouched (from %q)", target, path)
+		}
+		return false
+	case !errors.Is(err, unix.EINVAL) && !errors.Is(err, os.ErrNotExist):
+		if dryRun {
+			rep.Warning("[dry-run] Would skip removing %q: %v", path, err)
+		} else {
+			rep.Warning("Skipped removing %q: %v", path, err)
+		}
+		return false
+	}
+
+	if dryRun {
+		rep.Message("[dry-run] Would remove ~/Intune (only the link if it is a symlink)")
+		return true
+	}
+	// RemoveAll never follows a symlink at the entry or inside it.
+	if err := os.RemoveAll(path); err != nil {
+		rep.Warning("Failed to remove %q: %v", path, err)
+		return false
+	}
+	return true
 }
 
 func cleanDestroyEnrollment(home string, dryRun bool) bool {

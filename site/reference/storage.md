@@ -49,7 +49,7 @@ The data root can be overridden with `--root <path>` on any command.
 !!! note
     `intuneme destroy` removes the rootfs, udev rules, polkit rule, and sudoers rule. It also cleans Intune enrollment state from `~/Intune/`, including `.config/intune/`, `.local/share/intune/`, `.local/share/intune-portal/`, `.local/share/keyrings/`, `.local/state/microsoft-identity-broker/`, and `.cache/intune-portal/`. Other files in `~/Intune/` (Downloads, Edge profile, etc.) are preserved. Enrollment cleanup does not follow symlinks below your home directory. If a parent is a symlink (including `~/Intune/`), `destroy` skips the affected entries and warns with their paths. It also warns when an entry cannot be removed. Symlinks at the enrollment entries themselves or within them are removed without touching their targets.
 
-    `intuneme destroy --all` additionally removes the GNOME extension, polkit policy action, D-Bus broker service file, the `~/Intune/` directory, and the entire data root directory (default `~/.local/share/intuneme/`). If `~/Intune/` is a symlink, `--all` removes only the link and leaves its target untouched.
+    `intuneme destroy --all` additionally removes the GNOME extension, polkit policy action, D-Bus broker service file, the `~/Intune/` directory, and the entire data root directory (default `~/.local/share/intuneme/`). If `~/Intune/` is a symlink, `--all` removes only the link, warns with the target path, and leaves its contents untouched. It reports incomplete cleanup if it skips the target or cannot remove an artifact.
 
 ## What persists across `recreate`
 
