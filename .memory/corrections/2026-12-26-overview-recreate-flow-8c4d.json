@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-26",
+  "scope": "docs",
+  "correction": "Keep the overview’s recreate summary consistent with the canonical staged exchange flow and state allowlist.",
+  "evidence": "Delivery desk 631e blocking review of 7dddc3ada7e72ea1d2055c7f1916337a4089b309",
+  "promoted_to": "AGENTS.md"
+}

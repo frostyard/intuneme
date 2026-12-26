@@ -17,6 +17,9 @@ import (
 
 var destroyAll bool
 
+// Tests replace the runner to restrict destructive operations to fixture paths.
+var newDestroyRunner = func() runner.Runner { return &runner.SystemRunner{} }
+
 var destroyCmd = &cobra.Command{
 	Use:   "destroy",
 	Short: "Remove the container rootfs and all state",
@@ -31,7 +34,7 @@ D-Bus broker service file, the ~/Intune directory, and the intuneme data root
 directory (default ~/.local/share/intuneme) entirely — a full uninstall of all
 intuneme artifacts.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		r := &runner.SystemRunner{}
+		r := newDestroyRunner()
 		root := rootDir
 		if root == "" {
 			var err error

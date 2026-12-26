@@ -112,7 +112,7 @@ var recreateCmd = &cobra.Command{
 	},
 }
 
-func recreateRootfs(r runner.Runner, p puller.Puller, cfg *config.Config, root, username, hostname, pullRef string, switchChannel, insiders bool) error {
+func recreateRootfs(r runner.Runner, p puller.Puller, cfg *config.Config, root, username, hostname, pullRef string, switchChannel, insiders bool) (err error) {
 	active, err := filepath.EvalSymlinks(cfg.RootfsPath)
 	if err != nil {
 		return err
@@ -143,7 +143,7 @@ func recreateRootfs(r runner.Runner, p puller.Puller, cfg *config.Config, root, 
 		return err
 	}
 	if published {
-		return fmt.Errorf("previous rootfs is still at %s; run 'intuneme start' successfully before recreating again", tx.Sibling)
+		return fmt.Errorf("previous rootfs is still at %s; run 'intuneme stop' if the container is running, then run 'intuneme start' successfully before recreating again", tx.Sibling)
 	}
 
 	rep.Message("Recreate needs space for both root filesystems. If space runs out, the current rootfs will not be replaced.")
@@ -205,6 +205,12 @@ func recreateRootfs(r runner.Runner, p puller.Puller, cfg *config.Config, root, 
 	if err := stopForRecreate(r, cfg, root); err != nil {
 		return err
 	}
+	oldRootfsActive := true
+	defer func() {
+		if err != nil && oldRootfsActive {
+			err = fmt.Errorf("%w. The old container is stopped; run 'intuneme start' to boot the active rootfs", err)
+		}
+	}()
 	rep.Message("Preserving the container password and enrollment state...")
 	shadowLine, err := provision.BackupShadowEntry(r, active, username)
 	if err != nil {
@@ -231,12 +237,14 @@ func recreateRootfs(r runner.Runner, p puller.Puller, cfg *config.Config, root, 
 	if err := exchangeRootfs(active, stage); err != nil {
 		return fmt.Errorf("atomically replace rootfs (requires a writable parent and filesystem supporting rename exchange): %w", err)
 	}
+	oldRootfsActive = false
 	if switchChannel {
 		cfg.Insiders = insiders
 		if err := cfg.SaveAtomic(root); err != nil {
 			if rollbackErr := exchangeRootfs(active, stage); rollbackErr != nil {
 				return fmt.Errorf("could not save image channel or undo the exchange; previous rootfs kept at %s: %w", stage, errors.Join(err, rollbackErr))
 			}
+			oldRootfsActive = true
 			return fmt.Errorf("save image channel (rootfs exchange undone): %w", err)
 		}
 	}

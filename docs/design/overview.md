@@ -299,7 +299,7 @@ During provisioning (`WriteFixups`), the container hostname defaults to `<host-h
 
 The optional `hostname` key in `config.toml` overrides that default. `config.Config.ContainerHostname(hostHostname)` returns the key value when it is set, and `<host-hostname>LXC` when it is empty. A set value is checked by `config.ValidateHostname` (RFC 1123, 1 to 64 bytes, dot-separated labels of ASCII letters, digits and `-`, no label starting or ending with `-`, no empty label, whitespace rejected). `init` and `recreate` call it right after `config.Load`, before the dry-run return and before any container work, so an invalid value stops the command with nothing changed — recreate never deletes the old rootfs for a bad value. `config.Load` does not validate, so `stop`, `destroy` and the rest still work with a bad value. `ProvisionRootfs` takes the final host name and writes it unchanged.
 
-Intune shows the container host name as the device name, so `recreate` reads the old `<rootfs>/etc/hostname` early, before the dry-run return and long before deleting the rootfs (`containerHostnameFromRootfs`, `warnIfHostnameChanges`), and prints a warning when the value differs from the new name: the tenant can show the device as renamed or new.
+Intune shows the container host name as the device name, so `recreate` reads the old `<rootfs>/etc/hostname` early, before the dry-run return and before staging the replacement (`containerHostnameFromRootfs`, `warnIfHostnameChanges`), and prints a warning when the value differs from the new name: the tenant can show the device as renamed or new.
 
 ### Product Name
 
@@ -425,12 +425,22 @@ that distinction.
 
 ### State Preservation Across Recreate
 
-`recreate` updates the container image while preserving enrollment:
-1. Backs up password hash (from `rootfs/etc/shadow`) and device broker state (from `rootfs/var/lib/microsoft-identity-device-broker`)
-2. Deletes old rootfs, pulls new image, re-provisions
-3. Restores password hash and broker state into the new rootfs
+`recreate` locks the data directory, then verifies, extracts and provisions a
+fresh sibling of the active rootfs before stopping the container. It restores
+the user's `/etc/shadow` entry from the stopped rootfs and copies enrollment
+state from `/etc/microsoft/identity-broker`,
+`/var/lib/microsoft-identity-device-broker`, `/var/lib/intune`, `/etc/machine-id`
+and `/var/lib/dbus/machine-id`. User state under the `~/Intune` bind mount stays
+in place; the keyring is unlocked fresh on each boot.
 
-Enrollment data (Intune database, app state) persists via the `~/Intune` bind mount. The keyring is unlocked fresh on every boot (marker file in `/tmp`, written only after a verified unlock).
+A copy failure leaves the original rootfs active. After syncing the sibling,
+`recreate` publishes it with one `renameat2(RENAME_EXCHANGE)`, so the active
+path never disappears. If saving a requested channel change fails, `recreate`
+exchanges the directories back. A persistent inode record distinguishes
+unfinished staging from the retained previous rootfs, which is removed only
+after a successful cold `start` or by `destroy`. See the detailed flow and
+image audit in [Container Lifecycle](container-lifecycle.md#intuneme-recreate)
+and [ADR-0007](../adr/0007-stage-and-exchange-the-recreate-rootfs.md).
 
 ### CLI Framework (clix + reporter)
 

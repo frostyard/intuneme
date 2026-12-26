@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/frostyard/clix"
+	"github.com/frostyard/intuneme/internal/config"
 	"github.com/frostyard/intuneme/internal/nshelper"
 	"github.com/frostyard/intuneme/internal/runner"
 	"golang.org/x/sys/unix"
@@ -258,8 +259,9 @@ func TestRecreatePreservesSystemEnrollment(t *testing.T) {
 			if string(val[:n]) != "preserve" {
 				t.Fatalf("xattr = %q", val[:n])
 			}
-			if err := recreateCmd.RunE(recreateCmd, nil); err == nil {
-				t.Fatal("recreate did not wait for first successful boot")
+			if err := recreateCmd.RunE(recreateCmd, nil); err == nil ||
+				!strings.Contains(err.Error(), "run 'intuneme stop' if the container is running, then run 'intuneme start'") {
+				t.Fatalf("recreate did not explain how to finish the first boot: %v", err)
 			}
 			assertState(t, r.stage, brokerKey, state[brokerKey])
 			testRecreateFirstBoot(t, root, r.stage)
@@ -328,8 +330,12 @@ func TestRecreateFailureKeepsOldRootfsAndCanRetry(t *testing.T) {
 					r.fail = nshelper.MachineHelperPath + " stop"
 				}
 			}
-			if err := recreateCmd.RunE(recreateCmd, nil); !errors.Is(err, errRecreateInjected) {
+			err = recreateCmd.RunE(recreateCmd, nil)
+			if !errors.Is(err, errRecreateInjected) {
 				t.Fatalf("recreate should fail for this fault, got %v\n%v", err, r.calls)
+			}
+			if !fault.beforeStop && !strings.Contains(err.Error(), "The old container is stopped; run 'intuneme start'") {
+				t.Errorf("failure after stop did not explain how to restart: %v", err)
 			}
 			if r.running != fault.beforeStop {
 				t.Fatalf("running=%v after fault; want %v", r.running, fault.beforeStop)
@@ -440,4 +446,110 @@ func TestRecreateDoesNotDeleteUnrecognizedSibling(t *testing.T) {
 		t.Fatalf("mismatched inode did not stop recreation before host changes: %v %v", err, r.calls)
 	}
 	assertState(t, stage, "unrelated", "guard")
+}
+
+func useRootfsExchange(t *testing.T, wrap func(real func(string, string) error, active, sibling string) error) {
+	t.Helper()
+	real := exchangeRootfs
+	exchangeRootfs = func(active, sibling string) error { return wrap(real, active, sibling) }
+	t.Cleanup(func() { exchangeRootfs = real })
+}
+
+func assertAbsent(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("%s still exists or could not be checked: %v", path, err)
+	}
+}
+
+func TestRecreateChannelChange(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		blockSave bool
+	}{
+		{name: "save after exchange"},
+		{name: "failed save restores the old rootfs", blockSave: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, active, r, state := setupRecreateFS(t)
+			old, err := os.Stat(active)
+			recreateMust(t, err)
+			cfgPath := filepath.Join(root, "config.toml")
+			oldConfig, err := os.Stat(cfgPath)
+			recreateMust(t, err)
+			original, err := os.ReadFile(cfgPath)
+			recreateMust(t, err)
+			flag := recreateCmd.Flags().Lookup("insiders")
+			wasChanged, wasInsiders := flag.Changed, insidersRecreate
+			t.Cleanup(func() { flag.Changed, insidersRecreate = wasChanged, wasInsiders })
+			recreateMust(t, recreateCmd.Flags().Set("insiders", "true"))
+
+			checked := false
+			previousConfig := cfgPath + ".before-fault"
+			useRootfsExchange(t, func(real func(string, string) error, active, sibling string) error {
+				if !checked {
+					checked = true
+					cfg, err := config.Load(root)
+					recreateMust(t, err)
+					if cfg.Insiders {
+						t.Fatal("channel changed before publication")
+					}
+					if err := real(active, sibling); err != nil {
+						return err
+					}
+					if tc.blockSave {
+						// A directory at the destination fails the real SaveAtomic
+						// rename, including as root.
+						recreateMust(t, os.Rename(cfgPath, previousConfig))
+						recreateMust(t, os.Mkdir(cfgPath, 0o700))
+					}
+					return nil
+				}
+				return real(active, sibling)
+			})
+			err = recreateCmd.RunE(recreateCmd, nil)
+			if !checked {
+				t.Fatalf("recreate did not reach the exchange: %v", err)
+			}
+			if !tc.blockSave {
+				recreateMust(t, err)
+				cfg, err := config.Load(root)
+				recreateMust(t, err)
+				if !cfg.Insiders {
+					t.Fatal("recreate --insiders did not persist the new channel")
+				}
+				committed, err := os.Stat(cfgPath)
+				recreateMust(t, err)
+				if os.SameFile(oldConfig, committed) {
+					t.Fatal("channel update rewrote config.toml in place")
+				}
+				previous, err := os.Stat(r.stage)
+				recreateMust(t, err)
+				if !os.SameFile(previous, old) {
+					t.Fatal("successful channel change did not retain the original rootfs")
+				}
+				return
+			}
+
+			var renameErr *os.LinkError
+			if !errors.As(err, &renameErr) || renameErr.Op != "rename" || renameErr.New != cfgPath ||
+				!strings.Contains(err.Error(), "rootfs exchange undone") {
+				t.Fatalf("recreate should report rollback after the config rename fails, got %v", err)
+			}
+			current, err := os.Stat(active)
+			recreateMust(t, err)
+			if !os.SameFile(current, old) {
+				t.Fatal("failed config save left the replacement active")
+			}
+			assertState(t, active, brokerKey, state[brokerKey])
+			assertState(t, root, filepath.Base(previousConfig), string(original))
+			assertAbsent(t, r.stage)
+			assertAbsent(t, filepath.Join(root, recreateRecord))
+			files, err := filepath.Glob(filepath.Join(root, ".intuneme-config-*"))
+			recreateMust(t, err)
+			if len(files) != 0 {
+				t.Fatalf("failed save leaked temporary config: %v", files)
+			}
+		})
+	}
 }

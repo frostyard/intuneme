@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-26",
+  "scope": "recreate",
+  "correction": "Test the actual directory move trace; an exchange implemented as sequential renames must fail even when both directories end up in the right places.",
+  "evidence": "Delivery desk 631e blocking review of 7dddc3ada7e72ea1d2055c7f1916337a4089b309",
+  "promoted_to": "cmd/recreate_transaction_test.go"
+}

@@ -1,11 +1,15 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/frostyard/clix"
+	"github.com/frostyard/intuneme/internal/runner"
 )
 
 // messageRecorder captures Message calls for test assertions.
@@ -124,4 +128,37 @@ func TestDestroyHelpShowsAllFlag(t *testing.T) {
 	if !strings.Contains(usage, "--all") {
 		t.Errorf("destroy --help should show --all flag\ngot:\n%s", usage)
 	}
+}
+
+// Only run real rm on the two fixture paths, never on host files.
+type destroyRecreateRunner struct {
+	runner.Runner
+	active, previous string
+}
+
+func (r *destroyRecreateRunner) Run(name string, args ...string) ([]byte, error) {
+	if name == "machinectl" {
+		return nil, errors.New("machine not registered")
+	}
+	if name == "sudo" && len(args) == 3 && args[0] == "rm" && args[1] == "-rf" &&
+		(args[2] == r.active || args[2] == r.previous) {
+		return exec.Command("rm", args[1:]...).CombinedOutput()
+	}
+	return nil, nil
+}
+
+func TestDestroyRemovesRetainedRootfs(t *testing.T) {
+	root, active, r, state := setupRecreateFS(t)
+	recreateMust(t, recreateCmd.RunE(recreateCmd, nil))
+	assertState(t, r.stage, brokerKey, state[brokerKey])
+	assertState(t, r.stage, brokerCert, state[brokerCert])
+
+	origRunner, origAll := newDestroyRunner, destroyAll
+	newDestroyRunner = func() runner.Runner { return &destroyRecreateRunner{active: active, previous: r.stage} }
+	destroyAll = false // Default destroy must erase the previous generation too.
+	t.Cleanup(func() { newDestroyRunner, destroyAll = origRunner, origAll })
+	recreateMust(t, destroyCmd.RunE(destroyCmd, nil))
+	assertAbsent(t, r.stage)
+	assertAbsent(t, active)
+	assertAbsent(t, filepath.Join(root, recreateRecord))
 }

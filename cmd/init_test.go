@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -312,4 +313,30 @@ func TestFinishInitSuccessWritesConfig(t *testing.T) {
 	if !found {
 		t.Errorf("success message missing; messages: %q", rec.messages)
 	}
+}
+
+func TestInitForceRefusesPendingRecreate(t *testing.T) {
+	root, active, r, state := setupRecreateFS(t)
+	recreateMust(t, recreateCmd.RunE(recreateCmd, nil))
+	before, err := os.ReadFile(filepath.Join(root, recreateRecord))
+	recreateMust(t, err)
+
+	usePasswordFile(t, "Correct3Horse!")
+	useSignatureCheck(t, func(context.Context, string) (string, error) {
+		t.Fatal("init reached signature verification despite pending recreate")
+		return "", errRecreateInjected
+	})
+	mock := &initRunner{}
+	origRunner, origForce, origSkip := newInitRunner, forceInit, skipSignatureInit
+	newInitRunner = func() runner.Runner { return mock }
+	forceInit, skipSignatureInit = true, false
+	t.Cleanup(func() { newInitRunner, forceInit, skipSignatureInit = origRunner, origForce, origSkip })
+
+	err = initCmd.RunE(initCmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "recreate transaction present") || len(mock.commands) != 0 {
+		t.Fatalf("init --force should refuse before touching the rootfs: %v; commands: %v", err, mock.commands)
+	}
+	assertState(t, root, recreateRecord, string(before))
+	assertState(t, active, brokerKey, state[brokerKey])
+	assertState(t, r.stage, brokerKey, state[brokerKey])
 }

@@ -20,6 +20,8 @@ Your enrollment, browser profiles, downloads, and other files in `~/Intune/` are
 
 The disk holding the rootfs must have room for **both** filesystems, and its parent directory must be writable by your user and support atomic directory exchange. A rootfs symlink is fine if it points to a directory on the disk, not to the mount point itself. If space runs out or another preparation step fails, `recreate` returns an error without replacing the old rootfs. Free space and retry; if the failure happened after the old container stopped, `intuneme start` can boot it again. `--tmp-dir` moves image-extraction scratch space, not the replacement rootfs.
 
+If `recreate` says it still has the previous rootfs from an earlier upgrade, run `intuneme stop` if the container is running, then run `intuneme start` successfully before trying again.
+
 ### Checks the image signature
 
 Before it stops anything, `recreate` checks the cosign signature of the new image against the key in your intuneme release, and then pulls the image by the digest it verified, never by the tag. If the check fails, `recreate` stops with `image signature check failed` and leaves the old rootfs alone: the container keeps running and the enrollment stays where it is. The message names the reason and what to try. See [Troubleshooting → Image signature check failed](../troubleshooting.md#image-signature-check-failed).
