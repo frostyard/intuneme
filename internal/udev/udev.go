@@ -105,9 +105,13 @@ func Install(r runner.Runner, machineName string) error {
 // Remove deletes the udev rule file, helper script, and state directory.
 // It is intentionally graceful: missing files and failed reloads are not errors.
 func Remove(r runner.Runner) error {
-	yubikeyRulesExisted := fileExists(RulesPath())
-	videoRulesExisted := fileExists(VideoRulesPath())
-	scriptExisted := fileExists(ScriptPath())
+	return remove(r, fileExists)
+}
+
+func remove(r runner.Runner, exists func(string) bool) error {
+	yubikeyRulesExisted := exists(RulesPath())
+	videoRulesExisted := exists(VideoRulesPath())
+	scriptExisted := exists(ScriptPath())
 
 	if yubikeyRulesExisted {
 		_, _ = r.Run("sudo", "rm", "-f", RulesPath())
@@ -145,9 +149,11 @@ func fileExists(path string) bool {
 
 // DetectYubikeys scans sysfs for currently plugged Yubico USB devices.
 func DetectYubikeys() []YubikeyDevice {
-	var devices []YubikeyDevice
+	return detectYubikeys("/sys/bus/usb/devices", fileExists)
+}
 
-	usbDevicesDir := "/sys/bus/usb/devices"
+func detectYubikeys(usbDevicesDir string, deviceExists func(string) bool) []YubikeyDevice {
+	var devices []YubikeyDevice
 	entries, err := os.ReadDir(usbDevicesDir)
 	if err != nil {
 		return nil
@@ -181,7 +187,7 @@ func DetectYubikeys() []YubikeyDevice {
 
 		usbDevNode := usbDevNodePath(busNum, devNum)
 		// Verify the device node exists.
-		if !fileExists(usbDevNode) {
+		if !deviceExists(usbDevNode) {
 			continue
 		}
 
@@ -192,7 +198,7 @@ func DetectYubikeys() []YubikeyDevice {
 		}
 
 		// Find associated hidraw devices.
-		dev.HIDRawDevices = findHIDRawDevices(devDir)
+		dev.HIDRawDevices = findHIDRawDevices(devDir, deviceExists)
 
 		devices = append(devices, dev)
 	}
@@ -215,7 +221,7 @@ func readSysfsAttr(devDir, attr string) (string, error) {
 }
 
 // findHIDRawDevices finds hidraw device nodes associated with a USB device sysfs path.
-func findHIDRawDevices(usbDevDir string) []string {
+func findHIDRawDevices(usbDevDir string, deviceExists func(string) bool) []string {
 	// HID raw devices appear as subdirectories like:
 	//   <usbdev>/<iface>/<hid-dev>/hidraw/hidrawN
 	pattern := filepath.Join(usbDevDir, "*", "*", "hidraw", "hidraw*")
@@ -225,7 +231,7 @@ func findHIDRawDevices(usbDevDir string) []string {
 	for _, m := range matches {
 		name := filepath.Base(m)
 		devNode := "/dev/" + name
-		if fileExists(devNode) {
+		if deviceExists(devNode) {
 			devices = append(devices, devNode)
 		}
 	}

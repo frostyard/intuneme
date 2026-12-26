@@ -12,4 +12,6 @@ ACTION=="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{PRODUCT}=="1
 
 # HID raw interfaces (/dev/hidraw*) — for FIDO2/U2F
 ACTION=="add", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1050", RUN+="/usr/local/lib/intuneme/usb-hotplug add /dev/%k"
-ACTION=="remove", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="1050", RUN+="/usr/local/lib/intuneme/usb-hotplug remove /dev/%k"
+# hidraw remove events may have no vendor metadata (e.g. systemd 257).
+# The helper only removes nodes recorded as forwarded in /run/intuneme/devices.
+ACTION=="remove", SUBSYSTEM=="hidraw", RUN+="/usr/local/lib/intuneme/usb-hotplug remove /dev/%k"

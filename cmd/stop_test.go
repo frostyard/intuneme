@@ -1,14 +1,20 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/frostyard/clix"
 	"github.com/frostyard/intuneme/internal/nshelper"
+	"github.com/frostyard/intuneme/internal/udev"
 )
 
 func TestMain(m *testing.M) {
@@ -17,12 +23,14 @@ func TestMain(m *testing.M) {
 }
 
 type stopMockRunner struct {
+	commands      []string
 	showCallCount int
 	showFailAfter int // machinectl show returns error after this many calls
 	poweroffErr   error
 }
 
 func (m *stopMockRunner) Run(name string, args ...string) ([]byte, error) {
+	m.commands = append(m.commands, strings.Join(append([]string{name}, args...), " "))
 	if name == "sudo" && len(args) >= 2 && ((args[0] == nshelper.MachineHelperPath && args[1] == "stop") || (args[0] == "machinectl" && args[1] == "poweroff")) {
 		return nil, m.poweroffErr
 	}
@@ -95,5 +103,73 @@ func TestRunStop_Timeout(t *testing.T) {
 	// Effective timeout = 1ms * 5 = 5ms; verify it appears in the error
 	if !strings.Contains(err.Error(), "5ms") {
 		t.Errorf("expected computed timeout in error message, got: %v", err)
+	}
+}
+
+func TestRunStopCleansUpHotplug(t *testing.T) {
+	r := &stopMockRunner{showFailAfter: 1}
+	if err := runStop(r, t.TempDir(), 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	// State cleanup is requested even when no rule files are present. The
+	// udev package tests rule deletion and reload with a simulated install.
+	if !slices.Contains(r.commands, "sudo rm -rf "+udev.StateDir) {
+		t.Errorf("stop did not clean up hotplug artifacts; got %q", r.commands)
+	}
+}
+
+func TestRunStopStopsEnabledProxies(t *testing.T) {
+	root := t.TempDir()
+	config := "broker_proxy = true\nnotify_proxy = true\nscreencast_proxy = true\n"
+	if err := os.WriteFile(filepath.Join(root, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	type proxy struct {
+		path string
+		cmd  *exec.Cmd
+		done chan struct{}
+	}
+	var proxies []proxy
+	for _, name := range []string{"broker-proxy", "notify-proxy", "screencast-proxy"} {
+		// Stand in for a running proxy with a child owned by this test. No
+		// session bus, real proxy, or live PID file is used.
+		p := proxy{
+			path: filepath.Join(root, name+".pid"),
+			cmd:  exec.CommandContext(t.Context(), "sleep", "60"),
+			done: make(chan struct{}),
+		}
+		if err := p.cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			_ = p.cmd.Wait()
+			close(p.done)
+		}()
+		t.Cleanup(func() {
+			_ = p.cmd.Process.Kill()
+			<-p.done
+		})
+		if err := os.WriteFile(p.path, fmt.Appendf(nil, "%d\n", p.cmd.Process.Pid), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		proxies = append(proxies, p)
+	}
+
+	if err := runStop(&stopMockRunner{showFailAfter: 1}, root, 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range proxies {
+		select {
+		case <-p.done:
+			status, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus)
+			if !ok || status.Signal() != syscall.SIGINT {
+				t.Errorf("%s: child did not exit by SIGINT: %v", filepath.Base(p.path), p.cmd.ProcessState)
+			}
+		case <-time.After(time.Second):
+			t.Errorf("%s: child is still running", filepath.Base(p.path))
+		}
+		if _, err := os.Stat(p.path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("proxy PID file not removed: %s: %v", p.path, err)
+		}
 	}
 }

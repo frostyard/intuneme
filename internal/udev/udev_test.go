@@ -1,7 +1,11 @@
 package udev
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,7 +70,6 @@ func TestRulesContent(t *testing.T) {
 
 	checks := []string{
 		`ATTR{idVendor}=="1050"`,
-		`ENV{ID_VENDOR_ID}=="1050"`,
 		// USB remove must not depend on udev-db properties (issue: stale
 		// /dev/bus/usb nodes left in the container after re-enumeration).
 		`ENV{DEVTYPE}=="usb_device", ENV{PRODUCT}=="1050/*"`,
@@ -184,14 +187,14 @@ func TestInstallError(t *testing.T) {
 func TestRemoveGraceful(t *testing.T) {
 	// Remove should succeed even when called multiple times or on a clean system.
 	r := newMockRunner()
-	err := Remove(r)
+	err := remove(r, func(string) bool { return false })
 	if err != nil {
 		t.Fatalf("Remove failed: %v", err)
 	}
 
 	// A second remove should also succeed (idempotent).
 	r2 := newMockRunner()
-	err = Remove(r2)
+	err = remove(r2, func(string) bool { return false })
 	if err != nil {
 		t.Fatalf("second Remove failed: %v", err)
 	}
@@ -383,5 +386,65 @@ func TestYubikeyDeviceDevices(t *testing.T) {
 	}
 	if got[0] != "/dev/bus/usb/003/009" {
 		t.Errorf("first device should be USB, got %s", got[0])
+	}
+}
+
+func TestRemoveCleansUpHotplugArtifacts(t *testing.T) {
+	r := newMockRunner()
+	installed := map[string]bool{RulesPath(): true, VideoRulesPath(): true, ScriptPath(): true}
+	if err := remove(r, func(path string) bool { return installed[path] }); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"sudo rm -f " + RulesPath(),
+		"sudo rm -f " + VideoRulesPath(),
+		"sudo rm -f " + ScriptPath(),
+		"sudo rmdir " + ScriptDir,
+		"sudo rm -rf " + StateDir,
+		"sudo udevadm control --reload-rules",
+	}
+	if !slices.Equal(r.commands, want) {
+		t.Errorf("cleanup commands = %q, want %q", r.commands, want)
+	}
+}
+
+func TestDetectYubikeysIgnoresOtherUSBDevices(t *testing.T) {
+	root := t.TempDir()
+	sys := filepath.Join(root, "sys/bus/usb/devices")
+	for path, value := range map[string]string{
+		"sys/bus/usb/devices/1-1/idVendor":                                          "1050\n",
+		"sys/bus/usb/devices/1-1/busnum":                                            "1\n",
+		"sys/bus/usb/devices/1-1/devnum":                                            "4\n",
+		"sys/bus/usb/devices/1-1/1-1:1.0/0003:1050:0406.0001/hidraw/hidraw4/uevent": "DEVNAME=hidraw4\n",
+		"sys/bus/usb/devices/1-2/idVendor":                                          "046d\n",
+		"sys/bus/usb/devices/1-2/busnum":                                            "1\n",
+		"sys/bus/usb/devices/1-2/devnum":                                            "5\n",
+		"sys/bus/usb/devices/1-2/1-2:1.0/0003:046D:C31C.0002/hidraw/hidraw5/uevent": "DEVNAME=hidraw5\n",
+		"dev/bus/usb/001/004":                                                       "",
+		"dev/bus/usb/001/005":                                                       "",
+		"dev/hidraw4":                                                               "",
+		"dev/hidraw5":                                                               "",
+	} {
+		path := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, key := range detectYubikeys(sys, func(path string) bool {
+		_, err := os.Stat(filepath.Join(root, path))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		return err == nil
+	}) {
+		got = append(got, key.Devices()...)
+	}
+	want := []string{"/dev/bus/usb/001/004", "/dev/hidraw4"}
+	if !slices.Equal(got, want) {
+		t.Errorf("nodes selected at startup = %q, want %q", got, want)
 	}
 }
