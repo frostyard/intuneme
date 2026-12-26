@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-26",
+  "scope": "recreate",
+  "correction": "Exercise the explicit channel flag and actual atomic config write after exchange, including a failed config rename that restores the original rootfs inode.",
+  "evidence": "Delivery desk 631e blocking review of 7dddc3ada7e72ea1d2055c7f1916337a4089b309",
+  "promoted_to": "cmd/recreate_filesystem_test.go"
+}

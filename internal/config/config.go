@@ -186,3 +186,26 @@ func (c *Config) Save(root string) error {
 	defer func() { _ = f.Close() }()
 	return toml.NewEncoder(f).Encode(c)
 }
+
+// SaveAtomic commits a channel change without truncating the existing config
+// on a failed write, so recreate can safely roll back its directory exchange.
+func (c *Config) SaveAtomic(root string) error {
+	// Stage the new contents so a full disk cannot truncate the old config.
+	f, err := os.CreateTemp(root, ".intuneme-config-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	if err := toml.NewEncoder(f).Encode(c); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(root, "config.toml"))
+}

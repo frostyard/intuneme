@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-26",
+  "scope": "destroy",
+  "correction": "Prove default destroy removes the previous rootfs directory containing enrollment credentials as well as the active tree.",
+  "evidence": "Delivery desk 631e blocking review of 7dddc3ada7e72ea1d2055c7f1916337a4089b309",
+  "promoted_to": "cmd/destroy_test.go"
+}

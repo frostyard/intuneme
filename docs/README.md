@@ -32,6 +32,7 @@ and [`.memory/README.md`](../.memory/README.md) describes the corrections inbox,
 - [0004 — Adopt the frostyard repository baseline](adr/0004-adopt-the-repository-baseline.md)
 - [0005 — Verify the container image signature before extraction](adr/0005-verify-the-container-image-signature-before-extraction.md)
 - [0006 — Diagnose with a read-only doctor](adr/0006-diagnose-with-a-read-only-doctor.md)
+- [0007 — Stage and exchange the recreate rootfs](adr/0007-stage-and-exchange-the-recreate-rootfs.md)
 - Org-wide decisions: [org-adrs.md](org-adrs.md)
 
 ### Design

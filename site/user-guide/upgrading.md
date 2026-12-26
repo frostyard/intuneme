@@ -11,14 +11,16 @@ intuneme start
 
 `recreate` performs the following steps:
 
-1. Checks the image signature (see below)
-2. Stops the running container (if it is running)
-3. Backs up the password hash and device enrollment database from `~/Intune/`
-4. Pulls the new container image
-5. Re-provisions the rootfs (same steps as `intuneme init`)
-6. Restores the backed-up enrollment state
+1. Checks the image signature (see below).
+2. Pulls and provisions the new rootfs beside the current one, without stopping the container yet.
+3. Stops the container and copies the password hash and system enrollment state into the new rootfs.
+4. Exchanges the two directories in one operation, then keeps the previous rootfs until the replacement starts successfully.
 
-No re-enrollment is needed after `recreate`. Your existing enrollment, browser profiles, downloads, and other files in `~/Intune/` are preserved.
+Your enrollment, browser profiles, downloads, and other files in `~/Intune/` are preserved. You should not need to re-enroll.
+
+The disk holding the rootfs must have room for **both** filesystems, and its parent directory must be writable by your user and support atomic directory exchange. A rootfs symlink is fine if it points to a directory on the disk, not to the mount point itself. If space runs out or another preparation step fails, `recreate` returns an error without replacing the old rootfs. Free space and retry; if the failure happened after the old container stopped, `intuneme start` can boot it again. `--tmp-dir` moves image-extraction scratch space, not the replacement rootfs.
+
+If `recreate` says it still has the previous rootfs from an earlier upgrade, run `intuneme stop` if the container is running, then run `intuneme start` successfully before trying again.
 
 ### Checks the image signature
 
@@ -44,6 +46,12 @@ Before it stops anything, `recreate` checks the cosign signature of the new imag
     ```bash
     intuneme recreate --tmp-dir /var/tmp
     ```
+
+### If an older `recreate` already left an empty rootfs
+
+If you see an empty-rootfs error, **do not reboot or clear `/tmp`** before checking for `intuneme-broker-backup-*` in `/tmp` (or the old process's `TMPDIR`). Securely save any matching backup to a private location on persistent storage, preserving directory ownership and permissions. Don't share its contents; it can contain credentials. Also keep `~/Intune/` intact and check for a host backup or snapshot of the old rootfs.
+
+This version doesn't automatically import those backups. Older versions backed up only the legacy broker directory, not the password hash on disk or the device certificates and keys used by broker 3.0.2. If there is no complete rootfs backup, contact your IT administrator; you may still need to re-enroll.
 
 ## Signature check (migration note)
 

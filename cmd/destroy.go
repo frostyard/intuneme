@@ -17,6 +17,9 @@ import (
 
 var destroyAll bool
 
+// Tests replace the runner to restrict destructive operations to fixture paths.
+var newDestroyRunner = func() runner.Runner { return &runner.SystemRunner{} }
+
 var destroyCmd = &cobra.Command{
 	Use:   "destroy",
 	Short: "Remove the container rootfs and all state",
@@ -31,7 +34,7 @@ D-Bus broker service file, the ~/Intune directory, and the intuneme data root
 directory (default ~/.local/share/intuneme) entirely — a full uninstall of all
 intuneme artifacts.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		r := &runner.SystemRunner{}
+		r := newDestroyRunner()
 		root := rootDir
 		if root == "" {
 			var err error
@@ -74,6 +77,12 @@ intuneme artifacts.`,
 			return nil
 		}
 
+		unlock, err := lockContainer(root)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+
 		// Stop broker proxy first so host apps get clean errors.
 		if cfg.BrokerProxy {
 			pidPath := filepath.Join(root, "broker-proxy.pid")
@@ -94,6 +103,12 @@ intuneme artifacts.`,
 			if err := nspawn.StopAndWait(r, cfg.MachineName, nspawn.DefaultStopPoll, nspawn.DefaultStopAttempts); err != nil {
 				return fmt.Errorf("failed to stop container: %w", err)
 			}
+		}
+
+		// Destroy intentionally deletes both generations; never orphan a
+		// retained rootfs containing enrollment credentials.
+		if err := cleanRecreateSibling(r, root, cfg.RootfsPath); err != nil {
+			return fmt.Errorf("remove recreate sibling: %w", err)
 		}
 
 		// Remove udev rules and hotplug artifacts.

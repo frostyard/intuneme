@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-26",
+  "scope": "init",
+  "correction": "Exercise init --force with a pending recreate record and verify it refuses before provisioning either tree.",
+  "evidence": "Delivery desk 631e blocking review of 7dddc3ada7e72ea1d2055c7f1916337a4089b309",
+  "promoted_to": "cmd/init_test.go"
+}

@@ -128,6 +128,11 @@
       "why": "destructive operations: deletes and replaces the rootfs with sudo"
     },
     {
+      "glob": "cmd/recreate_transaction.go",
+      "level": "L1",
+      "why": "destructive operations: exchanges rootfs directories and verifies which can be deleted"
+    },
+    {
       "glob": "ubuntu-intune/cosign.pub",
       "level": "L1",
       "why": "signing and keys: the cosign key that verifies the container image"

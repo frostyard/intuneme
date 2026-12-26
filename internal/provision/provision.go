@@ -113,12 +113,13 @@ WantedBy=multi-user.target
 		return fmt.Errorf("write fix-home-ownership.service: %w", err)
 	}
 
-	// Enable the service (symlink)
+	// Enable the service with an in-root relative link. The rootfs may be
+	// staged under a temporary sibling name on the host.
 	wantsDir := filepath.Join(rootfsPath, "etc", "systemd", "system", "multi-user.target.wants")
 	if err := sudoMkdirAll(r, wantsDir); err != nil {
 		return fmt.Errorf("mkdir multi-user wants dir: %w", err)
 	}
-	if err := sudoSymlink(r, svcPath, filepath.Join(wantsDir, "fix-home-ownership.service")); err != nil {
+	if err := sudoSymlink(r, "../fix-home-ownership.service", filepath.Join(wantsDir, "fix-home-ownership.service")); err != nil {
 		return fmt.Errorf("symlink fix-home-ownership.service: %w", err)
 	}
 
@@ -652,12 +653,23 @@ func InstallPolkitRule(r runner.Runner, rulesDir, machine, user string, uid int)
 	return nil
 }
 
-// ProvisionContainer runs the shared provisioning sequence used by both init
-// and recreate: GPU render group setup, container user creation, fixups, and
-// polkit rule installation. hostname is the final container host name, written
-// as-is to the container's /etc/hostname; init and recreate derive it from
-// config.ContainerHostname, which defaults to `<host hostname>LXC`.
+// ProvisionContainer provisions the rootfs and installs the host polkit rule.
 func ProvisionContainer(r runner.Runner, rep reporter.Reporter, rootfsPath, username string, uid, gid int, hostname, machine string) error {
+	if err := ProvisionRootfs(r, rep, rootfsPath, username, uid, gid, hostname); err != nil {
+		return err
+	}
+	if clix.Verbose {
+		rep.Message("Installing polkit rules...")
+	}
+	if err := InstallPolkitRule(r, "/etc/polkit-1/rules.d", machine, username, uid); err != nil {
+		return fmt.Errorf("polkit install failed: %w", err)
+	}
+	return nil
+}
+
+// ProvisionRootfs makes only rootfs-local changes, so recreate can provision a
+// sibling while the existing container is still running.
+func ProvisionRootfs(r runner.Runner, rep reporter.Reporter, rootfsPath, username string, uid, gid int, hostname string) error {
 	// Ensure container has a render group matching the host for GPU access
 	if renderGID, err := FindHostRenderGID(); err == nil && renderGID >= 0 {
 		if clix.Verbose {
@@ -678,13 +690,6 @@ func ProvisionContainer(r runner.Runner, rep reporter.Reporter, rootfsPath, user
 	}
 	if err := WriteFixups(r, rootfsPath, username, uid, gid, hostname); err != nil {
 		return err
-	}
-
-	if clix.Verbose {
-		rep.Message("Installing polkit rules...")
-	}
-	if err := InstallPolkitRule(r, "/etc/polkit-1/rules.d", machine, username, uid); err != nil {
-		return fmt.Errorf("polkit install failed: %w", err)
 	}
 
 	return nil

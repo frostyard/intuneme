@@ -52,8 +52,7 @@ mkdocs.yml            MkDocs config (materialx theme, published to GitHub Pages)
 ### Image signature check
 
 `init` and `recreate` check the cosign signature of the container image
-before any file is written, and recreate checks it before sudo, before the
-stop, before the backups and before the delete. `internal/imagesig` does the
+before any file is written, and recreate checks it before sudo, before staging or stopping the container. `internal/imagesig` does the
 check with the Go standard library only: it reads the legacy cosign `.sig`
 manifest of the image tag, verifies 1 simplesigning layer with the P-256 key
 embedded from `ubuntu-intune/cosign.pub` (`containerimage.CosignPublicKey`),
@@ -78,7 +77,9 @@ directory with `Lstat`, and runs `sudo chown -h 0:0 -- <path>` and
 `sudo chmod 0755 -- <path>` only when ownership or mode differs. Container
 services such as `messagebus` must traverse `/`; a rootfs created under umask
 `077` otherwise leaves `/` inaccessible and the system bus cannot start.
-`recreate` also explicitly sets the initial mode and reconciles after extraction.
+`recreate` also explicitly sets the initial mode and reconciles after extraction,
+while preparing a sibling, not the active directory. Publication is one
+atomic exchange; see [Container Lifecycle](container-lifecycle.md#intuneme-recreate).
 
 Preparation keeps the initial `Lstat` metadata. Only an absent target or an
 empty directory owned by the running UID counts as its own: init applies the
@@ -95,7 +96,7 @@ A custom rootfs has the same rules. Verification is injectable for tests;
 production uses `VerifyRootOwned`.
 
 Every destructive use of the rootfs path is guarded twice. `config.Load` checks
-`rootfs_path` with `config.ValidateRootfsPath`, and `destroy`, `recreate` and the
+`rootfs_path` with `config.ValidateRootfsPath`, and `destroy`, recreate sibling cleanup and the
 failed-init cleanup then call `cmd.removeRootfs`, which checks the path again
 immediately before `sudo rm -rf` and runs no command when it refuses. See
 "Rootfs Path Rule" below.
@@ -107,9 +108,9 @@ a problem record: setup and sudo errors are not internal failures.
 
 ### Rootfs Path Rule
 
-`rootfs_path` comes from a text file that a user can edit, and 3 code paths
-delete it with `sudo rm -rf`: `destroy`, `recreate` and the failure cleanup of
-`init`. A wrong value therefore deletes the wrong directory as root.
+`rootfs_path` comes from a text file that a user can edit, and cleanup paths
+use `sudo rm -rf` to remove a rootfs: `destroy`, recreate sibling cleanup,
+and the failure cleanup of `init`. A wrong value therefore deletes the wrong directory as root.
 `config.ValidateRootfsPath` refuses a value that is:
 
 - empty or not absolute, so the delete does not depend on the working directory.
@@ -296,9 +297,9 @@ During provisioning, `EnsureRenderGroup()` matches the container's `render` grou
 
 During provisioning (`WriteFixups`), the container hostname defaults to `<host-hostname>LXC` — e.g., if the host is `myworkstation`, the container gets `myworkstationLXC`. This prevents hostname collisions when both host and container are visible on the same network.
 
-The optional `hostname` key in `config.toml` overrides that default. `config.Config.ContainerHostname(hostHostname)` returns the key value when it is set, and `<host-hostname>LXC` when it is empty. A set value is checked by `config.ValidateHostname` (RFC 1123, 1 to 64 bytes, dot-separated labels of ASCII letters, digits and `-`, no label starting or ending with `-`, no empty label, whitespace rejected). `init` and `recreate` call it right after `config.Load`, before the dry-run return and before any container work, so an invalid value stops the command with nothing changed — recreate never deletes the old rootfs for a bad value. `config.Load` does not validate, so `stop`, `destroy` and the rest still work with a bad value. `ProvisionContainer` takes the final host name and writes it unchanged.
+The optional `hostname` key in `config.toml` overrides that default. `config.Config.ContainerHostname(hostHostname)` returns the key value when it is set, and `<host-hostname>LXC` when it is empty. A set value is checked by `config.ValidateHostname` (RFC 1123, 1 to 64 bytes, dot-separated labels of ASCII letters, digits and `-`, no label starting or ending with `-`, no empty label, whitespace rejected). `init` and `recreate` call it right after `config.Load`, before the dry-run return and before any container work, so an invalid value stops the command with nothing changed — recreate never deletes the old rootfs for a bad value. `config.Load` does not validate, so `stop`, `destroy` and the rest still work with a bad value. `ProvisionRootfs` takes the final host name and writes it unchanged.
 
-Intune shows the container host name as the device name, so `recreate` reads the old `<rootfs>/etc/hostname` early, before the dry-run return and long before deleting the rootfs (`containerHostnameFromRootfs`, `warnIfHostnameChanges`), and prints a warning when the value differs from the new name: the tenant can show the device as renamed or new.
+Intune shows the container host name as the device name, so `recreate` reads the old `<rootfs>/etc/hostname` early, before the dry-run return and before staging the replacement (`containerHostnameFromRootfs`, `warnIfHostnameChanges`), and prints a warning when the value differs from the new name: the tenant can show the device as renamed or new.
 
 ### Product Name
 
@@ -424,12 +425,22 @@ that distinction.
 
 ### State Preservation Across Recreate
 
-`recreate` updates the container image while preserving enrollment:
-1. Backs up password hash (from `rootfs/etc/shadow`) and device broker state (from `rootfs/var/lib/microsoft-identity-device-broker`)
-2. Deletes old rootfs, pulls new image, re-provisions
-3. Restores password hash and broker state into the new rootfs
+`recreate` locks the data directory, then verifies, extracts and provisions a
+fresh sibling of the active rootfs before stopping the container. It restores
+the user's `/etc/shadow` entry from the stopped rootfs and copies enrollment
+state from `/etc/microsoft/identity-broker`,
+`/var/lib/microsoft-identity-device-broker`, `/var/lib/intune`, `/etc/machine-id`
+and `/var/lib/dbus/machine-id`. User state under the `~/Intune` bind mount stays
+in place; the keyring is unlocked fresh on each boot.
 
-Enrollment data (Intune database, app state) persists via the `~/Intune` bind mount. The keyring is unlocked fresh on every boot (marker file in `/tmp`, written only after a verified unlock).
+A copy failure leaves the original rootfs active. After syncing the sibling,
+`recreate` publishes it with one `renameat2(RENAME_EXCHANGE)`, so the active
+path never disappears. If saving a requested channel change fails, `recreate`
+exchanges the directories back. A persistent inode record distinguishes
+unfinished staging from the retained previous rootfs, which is removed only
+after a successful cold `start` or by `destroy`. See the detailed flow and
+image audit in [Container Lifecycle](container-lifecycle.md#intuneme-recreate)
+and [ADR-0007](../adr/0007-stage-and-exchange-the-recreate-rootfs.md).
 
 ### CLI Framework (clix + reporter)
 
