@@ -93,6 +93,17 @@ var initCmd = &cobra.Command{
 			return nil
 		}
 
+		unlock, err := lockContainer(root)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if _, err := os.Lstat(filepath.Join(root, recreateRecord)); err == nil {
+			return fmt.Errorf("recreate transaction present; finish the upgrade or destroy the container before init")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+
 		// Check if already initialized
 		if err := checkInitRootfs(root, cfg.RootfsPath, forceInit); err != nil {
 			return err

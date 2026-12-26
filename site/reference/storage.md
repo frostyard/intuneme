@@ -15,7 +15,7 @@ intuneme uses two directories on the host: a data directory for container state,
 | Path | Description |
 |------|-------------|
 | `config.toml` | Configuration file. See [Configuration Reference](configuration.md). |
-| `rootfs/` | The container root filesystem. Extracted from the OCI image by `intuneme init`. This directory is the nspawn container root. Removed and recreated by `intuneme recreate` or `intuneme destroy`. |
+| `rootfs/` | The container root filesystem. Extracted from the OCI image by `intuneme init`. This directory is the nspawn container root. Atomically replaced by `intuneme recreate`, removed by `intuneme destroy`. |
 | `runtime/` | Bind-mounted into the container as `/run/user/<uid>` when the broker, notify or screencast proxy is enabled. This makes the container's session D-Bus socket visible on the host at `runtime/bus`. Not used when `broker_proxy`, `notify_proxy` and `screencast_proxy` are all `false`. |
 
 The data root can be overridden with `--root <path>` on any command.
@@ -55,8 +55,9 @@ The data root can be overridden with `--root <path>` on any command.
 
 `intuneme recreate` replaces the rootfs with a new image while preserving the most important state:
 
-- Intune enrollment (device registration database)
+- System enrollment data under `/etc/microsoft/identity-broker`, `/var/lib/microsoft-identity-device-broker` and `/var/lib/intune`
+- Container machine IDs in `/etc/machine-id` and `/var/lib/dbus/machine-id`
 - Container user password hash
 - `~/Intune/` contents (untouched — it lives on the host)
 
-No re-enrollment is required after `recreate`.
+The previous container rootfs stays in an `intuneme-recreate-*` sibling until a successful cold start. A failed preparation or copy leaves the active rootfs intact. No re-enrollment should be needed after a successful `recreate`.

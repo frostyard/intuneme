@@ -94,7 +94,7 @@ If `config.toml` contains invalid TOML syntax, intuneme will report a parse erro
 
 If the home directory cannot be determined (e.g., `$HOME` is unset), intuneme reports an error rather than constructing a relative path. This prevents dangerous operations like `sudo rm -rf` on a relative path.
 
-`rootfs_path` gets the same protection. `destroy`, `recreate` and the cleanup of a failed `init` delete the rootfs directory with `sudo rm -rf`, so a wrong value would delete the wrong directory as root. intuneme refuses a `rootfs_path` that:
+`rootfs_path` gets the same protection. `destroy` and the cleanup of a failed `init` can delete the rootfs with `sudo rm -rf`. `recreate` also validates the resolved active directory before replacing it, and validates its sibling before cleanup. intuneme refuses a `rootfs_path` that:
 
 - is empty or not absolute,
 - is not clean: it holds `.` or `..` elements, or doubled or trailing slashes,

@@ -12,39 +12,78 @@ import (
 	"github.com/frostyard/intuneme/internal/sudo"
 )
 
-const deviceBrokerRelPath = "var/lib/microsoft-identity-device-broker"
-
-// BackupDeviceBrokerState copies the device broker state directory from the
-// rootfs to a temporary directory. Returns the temp directory path, or ""
-// if the broker directory doesn't exist (no enrollment to preserve).
-// The caller is responsible for cleaning up the temp directory.
-func BackupDeviceBrokerState(r runner.Runner, rootfs string) (string, error) {
-	brokerDir := filepath.Join(rootfs, deviceBrokerRelPath)
-	if _, err := os.Stat(brokerDir); errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-
-	tmpDir, err := os.MkdirTemp("", "intuneme-broker-backup-*")
-	if err != nil {
-		return "", fmt.Errorf("create temp dir: %w", err)
-	}
-
-	dest := filepath.Join(tmpDir, "microsoft-identity-device-broker")
-	if _, err := r.Run("sudo", "cp", "-a", brokerDir, dest); err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return "", fmt.Errorf("backup device broker state: %w", err)
-	}
-	return tmpDir, nil
+// enrollmentPaths are the system-side stores. User-side state is already on
+// the bind-mounted ~/Intune home. See docs/design/container-lifecycle.md for
+// the published package layout these paths come from.
+var enrollmentPaths = []struct {
+	path string
+	dir  bool
+}{
+	{"etc/microsoft/identity-broker", true},
+	{"var/lib/microsoft-identity-device-broker", true},
+	{"var/lib/intune", true},
+	{"etc/machine-id", false},
+	{"var/lib/dbus/machine-id", false},
 }
 
-// RestoreDeviceBrokerState copies the backed-up device broker state back
-// into the new rootfs. The backupDir should be the path returned by
-// BackupDeviceBrokerState.
-func RestoreDeviceBrokerState(r runner.Runner, rootfs, backupDir string) error {
-	src := filepath.Join(backupDir, "microsoft-identity-device-broker")
-	dest := filepath.Join(rootfs, deviceBrokerRelPath)
-	if _, err := r.Run("sudo", "cp", "-a", src, dest); err != nil {
-		return fmt.Errorf("restore device broker state: %w", err)
+// inspectEnrollmentPath checks each component without following symlinks.
+// Absence is optional; permission, I/O or type errors are not. The only
+// allowed link is D-Bus's standard alias for the in-container /etc/machine-id.
+func inspectEnrollmentPath(rootfs, rel string, dir bool) (bool, error) {
+	parts := strings.Split(rel, "/")
+	path := rootfs
+	for i, part := range parts {
+		path = filepath.Join(path, part)
+		fi, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if i < len(parts)-1 || dir {
+			if !fi.IsDir() {
+				return false, fmt.Errorf("expected a directory at %s", path)
+			}
+		} else if !fi.Mode().IsRegular() {
+			if rel == "var/lib/dbus/machine-id" && fi.Mode()&os.ModeSymlink != 0 {
+				target, err := os.Readlink(path)
+				if err != nil {
+					return false, err
+				}
+				if target == "/etc/machine-id" || target == "../../../etc/machine-id" {
+					continue
+				}
+			}
+			return false, fmt.Errorf("expected a regular file at %s", path)
+		}
+	}
+	return true, nil
+}
+
+// RestoreEnrollment copies the stopped rootfs's system state directly to the
+// disposable replacement. -T prevents nesting when a package already ships
+// the directory. Request xattr preservation explicitly: -a alone suppresses
+// failures preserving xattrs. No state or credentials are staged in /tmp.
+func RestoreEnrollment(r runner.Runner, oldRootfs, newRootfs string) error {
+	for _, state := range enrollmentPaths {
+		present, err := inspectEnrollmentPath(oldRootfs, state.path, state.dir)
+		if err != nil {
+			return err
+		}
+		if !present {
+			continue
+		}
+		if _, err := inspectEnrollmentPath(newRootfs, state.path, state.dir); err != nil {
+			return err
+		}
+		src, dst := filepath.Join(oldRootfs, state.path), filepath.Join(newRootfs, state.path)
+		if out, err := r.Run("sudo", "mkdir", "-p", "--", filepath.Dir(dst)); err != nil {
+			return fmt.Errorf("restore %s parent: %w: %s", state.path, err, out)
+		}
+		if out, err := r.Run("sudo", "cp", "-aT", "--preserve=xattr", "--remove-destination", "--", src, dst); err != nil {
+			return fmt.Errorf("restore %s: %w: %s", state.path, err, out)
+		}
 	}
 	return nil
 }
@@ -54,7 +93,10 @@ func RestoreDeviceBrokerState(r runner.Runner, rootfs, backupDir string) error {
 // can be restored after re-provisioning. Uses sudo because the rootfs shadow
 // file is owned by root after nspawn use.
 func BackupShadowEntry(r runner.Runner, rootfs, username string) (string, error) {
-	data, err := r.Run("sudo", "cat", filepath.Join(rootfs, "etc", "shadow"))
+	if _, err := inspectEnrollmentPath(rootfs, "etc/shadow", false); err != nil {
+		return "", err
+	}
+	data, err := r.Run("sudo", "cat", "--", filepath.Join(rootfs, "etc", "shadow"))
 	if err != nil {
 		return "", fmt.Errorf("read shadow: %w", err)
 	}
@@ -76,7 +118,10 @@ func RestoreShadowEntry(r runner.Runner, rootfs, shadowLine string) error {
 	username, _, _ := strings.Cut(shadowLine, ":")
 
 	shadowPath := filepath.Join(rootfs, "etc", "shadow")
-	data, err := r.Run("sudo", "cat", shadowPath)
+	if _, err := inspectEnrollmentPath(rootfs, "etc/shadow", false); err != nil {
+		return err
+	}
+	data, err := r.Run("sudo", "cat", "--", shadowPath)
 	if err != nil {
 		return fmt.Errorf("read shadow: %w", err)
 	}

@@ -117,7 +117,7 @@ Removes container and host modifications. By default preserves user files in `~/
 3. **Remove udev rules** — Delete hotplug rules and helper script via `udev.Remove()` (graceful, handles missing files)
 4. **Remove polkit rule** — Delete `/etc/polkit-1/rules.d/50-intuneme.rules`
 5. **Remove sudoers rule + helpers**: Delete `/etc/sudoers.d/intuneme-exec`, `/usr/local/libexec/intuneme/nsenter-exec`, `machine-exec`, and `nsenter-exec.toml` (`sudoers.Remove`)
-6. **Delete rootfs** — `sudo rm -rf` the rootfs directory, through `cmd.removeRootfs`, which checks `config.ValidateRootfsPath` again before the delete and runs no command when it refuses
+6. **Delete retained recreate sibling and rootfs** — `sudo rm -rf` the rootfs directory, through `cmd.removeRootfs`, which checks `config.ValidateRootfsPath` again before the delete and runs no command when it refuses
 7. **Remove config** — Delete `config.toml`
 8. **Clean enrollment state** from `~/Intune`:
    - `.config/intune/` (enrollment database)
@@ -143,32 +143,27 @@ Updates the container image while preserving enrollment. Can switch channels.
 
 **Flow:**
 
-1. **Early validation** — Resolve and validate the container host name (`cfg.ContainerHostname`, before the dry-run return, sudo, stop and the rootfs delete, so a bad `hostname` key cannot delete the old rootfs), verify initialized, warn (also in dry-run) when `<rootfs>/etc/hostname` differs from the new name (Intune can then show the device as renamed or new)
-2. **Check the image signature** — Right after the dry-run return, before sudo, before the stop, before the backups and before the delete: resolve the channel (`cfg.Insiders`, or `--insiders` when the flag is set) to an image tag, then `cmd.resolvePullRef` verifies it with `imagesig.Verify` and returns the verified digest. A failed check stops `recreate` with the error and changes nothing: the container keeps running and the rootfs and enrollment are untouched. The pull later uses that digest, never the tag. `--insecure-skip-signature-check` pulls the tag instead and warns. The puller is detected here too, before sudo.
-3. **Validate sudo access**, then **stop the container** if running — stops broker proxy first (if enabled), then `nspawn.StopAndWait()`
-4. **Backup state:**
-   - Password hash from container's `rootfs/etc/shadow` (`provision.BackupShadowEntry()`)
-   - Device broker state from `rootfs/var/lib/microsoft-identity-device-broker` to temp dir (`provision.BackupDeviceBrokerState()`)
-5. **Delete old rootfs** — `sudo rm -rf`, through `cmd.removeRootfs`, which checks `config.ValidateRootfsPath` again before the delete
-6. **Pull and extract new image** — Same as init step (channel can be switched via `--insiders` flag), by the verified digest
-7. **Re-provision** — GPU render group, user creation, host name (default `<host>LXC`, or the `hostname` key value), fixups, polkit rule
-8. **Restore state:**
-   - Write backed-up password hash into new `rootfs/etc/shadow`
-   - Copy backed-up device broker state back into `rootfs/var/lib/microsoft-identity-device-broker`
-9. **Update config** — Save with potentially new insiders flag
+1. Lock the data directory against other `init`, `recreate`, `start` and `destroy` calls for that root, without writing a lockfile. Validate the configured hostname, warn if it differs from the old one, and verify the image signature before sudo or changing any files. Resolve the selected channel to the verified image digest (unless the user explicitly skips verification).
+2. Resolve a rootfs symlink to its target, revalidate it, and create an `intuneme-recreate-*` sibling on the same filesystem. Report that both trees must fit; never delete the old one to make room.
+3. Pull, extract, verify root ownership and reconcile mode/ownership, then provision the sibling. All provisioning here is rootfs-local; `start` already refreshes the host polkit and sudoers rules before boot. Unit links must use paths relative to the rootfs, not its staging name.
+4. Confirm machine state via `machinectl list` (a query failure is not a stopped machine). If running, power it off and wait for it to deregister, then confirm it is absent. Read the existing user's shadow entry, restore it in the sibling and copy system enrollment state from the stopped rootfs. An absent optional store is skipped; unreadable paths, unexpected types and copy failures are fatal. The copy preserves ownership, modes and extended attributes, and merges a state directory at its real path, never one level deeper.
+5. Sync the replacement filesystem, then exchange the two directory names with Linux `renameat2(RENAME_EXCHANGE)`. The active name is never absent, even if interrupted. An explicit channel change is written with atomic config replacement, after the exchange; a failed config write rolls the exchange back. Sync the parent after exchange.
+6. The old tree is now the sibling. Only a successful cold `start` (not merely seeing the machine registered) or explicit `destroy` removes it. If boot fails, leave it intact. `recreate-transaction.json` is synced before extraction and records both paths and inodes so an interrupted extraction can be discarded on retry without mistaking the only working tree for staging. A retry after publication asks the user to finish the first start. All deletion goes through `removeRootfs`; a path or inode mismatch is not permission to remove a tree.
 
-Note: `recreate` reinstalls the host polkit rule but does NOT reinstall the host sudoers rule — `start` handles that idempotently.
+### System state in the published image
 
-`machinectl poweroff` only signals the container's init and returns
-immediately, so `systemd-nspawn` is still unwinding the rootfs (its `/sys`,
-`/proc` and cgroup mounts) when it does. Both commands that delete the rootfs
-— `recreate` and `destroy` — must therefore go through
-`nspawn.StopAndWait()`, never bare `nspawn.Stop()`. Calling `rm -rf` inside
-that window aborts partway with `Directory not empty` and leaves a
-half-erased tree; in `recreate` that used to also discard the only copy of
-the enrollment, because the deferred cleanup deleted the device-broker backup
-on the error path. The backup is now retained (and its path reported) unless
-the restore actually succeeded.
+Audit basis: `ghcr.io/frostyard/ubuntu-intune:v0.26.0` (manifest `sha256:a14ff19b314c74ffb4a98653ef8626e5a9712569a3b4eb64512e222e1b6c9d15`). Inspect the image's installed dpkg lists, maintainer scripts, systemd units and paths referenced from its installed binaries:
+
+| Package / evidence | State handled by `recreate` |
+|---|---|
+| `microsoft-identity-broker` 3.0.2-noble: `postinst` creates `/etc/microsoft/identity-broker/{certs,private}` at `0700`; the installed broker and `dsreg` refer to them. `dsreg` also references the older `/var/lib/microsoft-identity-device-broker`, absent in the fresh image. | Copy both locations when present. |
+| `intune-portal` 1.2610.8-noble: `intune-daemon.service` declares `StateDirectory=intune` (`0700`); `intune.conf` creates runtime-only `/run/intune`. | Copy `/var/lib/intune`, not `/run/intune`. |
+| Systemd/D-Bus: the image has matching `/etc/machine-id` and `/var/lib/dbus/machine-id` files, and installed Intune binaries reference those paths. Some hosts instead have the standard D-Bus symlink. | Keep both, copying the standard symlink as a symlink if present. |
+| User broker and GNOME Keyring: user certs and keys in `.local/share/microsoft/identity`, credentials in `.local/share/keyrings`, and user Intune state under the container user's home. | Already on the bind-mounted `~/Intune`; no rootfs copy. |
+| No `/etc/intune` or `/var/opt/microsoft` enrollment store found in the published image's package lists, scripts, units or inspected Intune binaries. | Do not migrate unrelated system configuration or installed software. |
+
+This audit checks the shipped paths, not sign-in or live tenant re-enrollment.
+See [ADR-0007](../adr/0007-stage-and-exchange-the-recreate-rootfs.md).
 
 ## `intuneme status`
 

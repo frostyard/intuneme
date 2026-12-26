@@ -74,6 +74,12 @@ intuneme artifacts.`,
 			return nil
 		}
 
+		unlock, err := lockContainer(root)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+
 		// Stop broker proxy first so host apps get clean errors.
 		if cfg.BrokerProxy {
 			pidPath := filepath.Join(root, "broker-proxy.pid")
@@ -94,6 +100,12 @@ intuneme artifacts.`,
 			if err := nspawn.StopAndWait(r, cfg.MachineName, nspawn.DefaultStopPoll, nspawn.DefaultStopAttempts); err != nil {
 				return fmt.Errorf("failed to stop container: %w", err)
 			}
+		}
+
+		// Destroy intentionally deletes both generations; never orphan a
+		// retained rootfs containing enrollment credentials.
+		if err := cleanRecreateSibling(r, root, cfg.RootfsPath); err != nil {
+			return fmt.Errorf("remove recreate sibling: %w", err)
 		}
 
 		// Remove udev rules and hotplug artifacts.

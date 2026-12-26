@@ -40,6 +40,14 @@ var startCmd = &cobra.Command{
 }
 
 func runStart(r runner.ContextRunner, root string) error {
+	if !clix.DryRun {
+		unlock, err := lockContainer(root)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+
 	cfg, err := config.Load(root)
 	if err != nil {
 		return err
@@ -302,13 +310,22 @@ func runStart(r runner.ContextRunner, root string) error {
 		rep.Message("No video devices detected.")
 	}
 
+	// Call this only on a completed cold start, not on an early return or
+	// from a defer that would also run on a panic during boot.
+	finishStart := func() {
+		if err := cleanRecreateSibling(r, root, cfg.RootfsPath); err != nil {
+			rep.Warning("Container started, but could not clean up the recreate sibling: %v", err)
+		}
+		rep.Message("Container is running. Use 'intuneme shell' to connect.")
+	}
+
 	if !sessionBus {
 		// Proxies already run session setup through the persistent login below.
 		// Without one, prepare check-in as the container user, not via a login.
 		if err := nspawn.PrepareComplianceSession(r, cfg.HostUID); err != nil {
 			rep.Warning("Compliance check-in is pending: %v. If needed, stop and start Intuneme from your graphical session.", err)
 		}
-		rep.Message("Container is running. Use 'intuneme shell' to connect.")
+		finishStart()
 		return nil
 	}
 
@@ -357,7 +374,7 @@ func runStart(r runner.ContextRunner, root string) error {
 		rep.Message("Screencast proxy running.")
 		rep.Message("Apps in the container can now share host screens and windows.")
 	}
-	rep.Message("Container is running. Use 'intuneme shell' to connect.")
+	finishStart()
 
 	return nil
 }
