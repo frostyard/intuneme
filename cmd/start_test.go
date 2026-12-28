@@ -154,6 +154,22 @@ func TestStartMigrationFailsClosed(t *testing.T) {
 	}
 }
 
+func TestStartRejectsHostUIDWithoutUser(t *testing.T) {
+	t.Setenv("USER", "environment-user")
+	mockLaunchInstall(t)
+	for _, cfg := range []string{"host_uid = 1234\n", "host_uid = 1234\nhost_user = ''\n"} {
+		root := startRoot(t, cfg)
+		r := &startSecurityRunner{}
+		err := runStart(r, root)
+		if err == nil || !strings.Contains(err.Error(), "set host_user") {
+			t.Fatalf("start with %q: error = %v, want a host_user diagnostic", cfg, err)
+		}
+		if len(r.commands) != 1 || r.commands[0] != "sudo -v" {
+			t.Fatalf("start with %q ran commands beyond sudo authentication: %v", cfg, r.commands)
+		}
+	}
+}
+
 // coldBootRunner models a fresh boot: the machine is not registered until
 // systemd-nspawn has run. It answers machinectl like a live container.
 type coldBootRunner struct {

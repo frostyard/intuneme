@@ -36,7 +36,7 @@ intuneme start        # boot it
 intuneme open portal  # enroll with Intune Portal
 ```
 
-The [command reference](https://frostyard.github.io/intuneme/reference/cli/intuneme/) lists every command and flag. [Helper security](https://frostyard.github.io/intuneme/reference/helper-security/) says what the privileged helpers allow.
+The [command reference](https://frostyard.github.io/intuneme/reference/cli/intuneme/) lists every command and flag. [Helper security](https://frostyard.github.io/intuneme/reference/helper-security/) explains passwordless shell access and when `intuneme start` refreshes the rule.
 
 ## Problem records
 

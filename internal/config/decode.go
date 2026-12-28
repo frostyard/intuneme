@@ -13,7 +13,8 @@ import (
 // holds the file open reports the state it read: Load's own stat ignores errors
 // and falls back to the defaults, which is wrong for a check that reports real
 // state. A key the data omits keeps the default. An explicit rootfs_path = ""
-// is not replaced: ValidateRootfsPath refuses it.
+// is not replaced: ValidateRootfsPath refuses it. An explicit host_uid without
+// host_user also disables the host_user default; $USER need not name that UID.
 func Decode(root string, data []byte) (*Config, error) {
 	defaultRootfs, err := defaultRootfsPath(root)
 	if err != nil {
@@ -27,8 +28,12 @@ func Decode(root string, data []byte) (*Config, error) {
 	}
 
 	if len(data) > 0 {
-		if _, err := toml.Decode(string(data), cfg); err != nil {
+		meta, err := toml.Decode(string(data), cfg)
+		if err != nil {
 			return nil, err
+		}
+		if meta.IsDefined("host_uid") && !meta.IsDefined("host_user") {
+			cfg.HostUser = ""
 		}
 	}
 
