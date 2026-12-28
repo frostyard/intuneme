@@ -1,6 +1,6 @@
 # GNOME Extension
 
-The intuneme GNOME Shell extension adds a Quick Settings toggle for starting and stopping the container, along with buttons to launch Edge and Intune Portal — all without opening a terminal.
+The intuneme GNOME Shell extension adds a Quick Settings toggle for starting and stopping the container, along with buttons to launch Edge and Intune Portal. Starting the container opens a terminal for the sudo prompt.
 
 !!! note
     The extension is entirely optional. All intuneme functionality is available through the CLI, which works on any desktop environment.
@@ -16,7 +16,7 @@ The intuneme GNOME Shell extension adds a Quick Settings toggle for starting and
 intuneme extension install
 ```
 
-Log out and back in to activate the extension. After logging back in, the intuneme toggle appears in the Quick Settings panel (the panel that opens from the top-right corner of the screen).
+Installation does not require sudo. Log out and back in to activate the extension. After logging back in, the intuneme toggle appears in the Quick Settings panel (the panel that opens from the top-right corner of the screen).
 
 ## Uninstall
 
@@ -26,7 +26,7 @@ The extension is removed when you run a full uninstall:
 intuneme destroy --all
 ```
 
-This also removes the polkit policy action that enables the extension's passwordless operations. See [Upgrading — Re-enrollment](upgrading.md#re-enrollment) for details on what `destroy --all` removes.
+This also removes the old polkit action if it was installed by a previous version. See [Upgrading — Re-enrollment](upgrading.md#re-enrollment) for details on what `destroy --all` removes.
 
 ## What the extension provides
 

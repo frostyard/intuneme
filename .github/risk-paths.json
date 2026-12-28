@@ -88,11 +88,6 @@
       "why": "auth: the host polkit rule"
     },
     {
-      "glob": "cmd/extension/*.policy",
-      "level": "L1",
-      "why": "auth: the polkit action of the GNOME extension"
-    },
-    {
       "glob": "ubuntu-intune/**",
       "level": "L1",
       "why": "auth: the container image, with its sudoers, polkit and PAM files"
@@ -101,11 +96,6 @@
       "glob": "scripts/fix-selinux.sh",
       "level": "L1",
       "why": "auth: changes the host SELinux policy as root"
-    },
-    {
-      "glob": "cmd/extension.go",
-      "level": "L1",
-      "why": "auth: installs the extension's polkit action with sudo"
     },
     {
       "glob": "cmd/start.go",

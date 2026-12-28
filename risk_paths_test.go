@@ -187,7 +187,6 @@ var privilegedRequired = []string{
 	"cmd/start.go",   // refreshes helpers, sudoers and polkit files
 	"cmd/destroy.go", // deletes the rootfs and the host privilege files
 	"cmd/recreate.go",
-	"cmd/extension.go",
 }
 
 // privilegedCall matches a call of a function that installs or removes host
@@ -274,8 +273,8 @@ func TestRiskGlob(t *testing.T) {
 	}{
 		{"internal/sudo/**", "internal/sudo/sudo.go", true},
 		{"internal/sudo/**", "internal/sudoers/sudoers.go", false},
-		{"cmd/extension/*.policy", "cmd/extension/org.frostyard.intuneme.policy", true},
-		{"cmd/extension/*.policy", "cmd/extension/sub/x.policy", false},
+		{"cmd/extension/*.js", "cmd/extension/containerManager.js", true},
+		{"cmd/extension/*.js", "cmd/extension/sub/x.js", false},
 		{"cmd/start.go", "cmd/start_go", false},
 		{".github/workflows/**", ".github/workflows/ci.yml", true},
 	}

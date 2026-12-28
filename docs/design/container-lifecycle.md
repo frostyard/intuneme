@@ -130,7 +130,7 @@ Removes container and host modifications. By default preserves user files in `~/
 **Additional steps with `--all`** (replaces steps 8–9):
 
 8. **Disable and remove GNOME extension** — Try `gnome-extensions disable` (best-effort, GNOME may not be running), then remove `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/`
-9. **Remove polkit policy action** — Delete `/etc/polkit-1/actions/org.frostyard.intuneme.policy` (installed by `extension install`)
+9. **Remove old extension polkit action** — Delete `/etc/polkit-1/actions/org.frostyard.intuneme.policy` if an older `extension install` left it behind
 10. **Remove D-Bus broker service file** — Delete the user-level D-Bus activation file for `com.microsoft.identity.broker1`
 11. **Remove `~/Intune`** — Remove its contents if it is a directory; if it is a symlink, read the stored target without resolving it, unlink only `~/Intune`, and warn with the target path left behind. Dry-run names that same target without unlinking.
 12. **Remove data root entirely** — Delete `~/.local/share/intuneme/` (rootfs already removed above)
@@ -231,12 +231,11 @@ Toggle forwarding of the ScreenCast portal to the host. See [Screencast Proxy](s
 
 ## `intuneme extension install`
 
-Installs the GNOME Shell Quick Settings extension for managing the container from the desktop.
+Installs the GNOME Shell Quick Settings extension for managing the container from the desktop. Installation does not require sudo. The toggle starts the container in a terminal for the `intuneme start` sudo prompt.
 
 **Steps:**
 1. Copy embedded extension files to `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/`
-2. Install polkit policy to `/etc/polkit-1/actions/org.frostyard.intuneme.policy` (requires sudo)
-3. Enable extension via `gnome-extensions enable`
+2. Enable extension via `gnome-extensions enable`
 
 The extension provides a Quick Settings toggle (start/stop), status display, and shortcuts for shell, Edge, and Intune Portal. It monitors container state via systemd-machined D-Bus signals with a 5-second polling fallback.
 
