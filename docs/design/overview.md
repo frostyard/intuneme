@@ -544,7 +544,7 @@ The `--root` persistent flag overrides the default data directory (`~/.local/sha
 
 Go version: 1.27
 
-Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` for the `org.freedesktop.machine1.shell` action. Its conditions name the configured caller UID, machine and non-root user, and no group, on any distribution. `init` installs it. `start` writes it again right after `sudo -v` succeeds, whatever the file holds. The old file stays if that write fails, if `start` stops earlier (for example with no rootfs), or in a dry run. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy with example values.
+Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` for the `org.freedesktop.machine1.shell` action. Its conditions name the configured caller UID, machine and non-root user, and no group, on any distribution. `init` installs it. `start` writes it again right after `sudo -v` succeeds, whatever the file holds. A `start` that stops earlier (for example with no rootfs) and a dry run do not write it. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy with example values.
 
 ## Storage Layout
 
