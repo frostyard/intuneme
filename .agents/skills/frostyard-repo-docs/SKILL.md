@@ -1,6 +1,6 @@
 ---
 name: frostyard-repo-docs
-description: Give a frostyard repo core's four-category docs/ shape (adr/, design/, specs/, plans/ + indexed README), migrate any legacy yeti/ or cairn/ AI-docs tree into it, and keep the design/spec docs current with .memory/ learnings folded in. Use whenever asked to update a frostyard repo's architecture docs, after landing a significant change, when docs have drifted from the code, to retire a yeti/ or cairn/ directory, to scaffold docs/ in a repo that lacks the shape, or when recording a plan phase, a validation run or a finding, or closing a plan.
+description: Scaffold or maintain a frostyard repository's four-category docs/ tree (adr/, design/, specs/, plans/ plus an indexed README) and fold .memory/ learnings into current docs. Use when updating architecture docs, recording a decision or plan outcome, or bringing a repository's docs into line with core's layout.
 ---
 
 # frostyard-repo-docs — core's docs shape, in every repo
@@ -23,45 +23,22 @@ be maximally useful in an agent's context window (style rules below). This
 skill descends from the retired yeti service's doc-maintainer job
 ([prompt](https://github.com/frostyard/yeti/blob/main/src/policies/doc-maintainer.md)).
 
-## Step 0 — Scaffold and migrate (once per repo)
+## Scaffold a docs tree
 
-If the repo lacks the shape, or still has a `yeti/`/`cairn/` tree:
+If the repository lacks this shape:
 
 1. Create the four category directories and seed each with core's
-   canonical template (do not invent your own):
-   `https://raw.githubusercontent.com/frostyard/core/main/docs/<category>/TEMPLATE.md`
-   for `adr`, `design`, `specs`, `plans`.
-2. Create `docs/README.md` modeled on
-   `https://raw.githubusercontent.com/frostyard/core/main/docs/README.md`:
-   the category table, an index section per category, and the conventions
-   block (new docs start from the category TEMPLATE; new decision → new
-   ADR with the next number; adding a doc means indexing it). Index every
-   pre-existing `docs/*.md` file where it stands — do **not** force-move
-   uncategorized process docs; categorize them opportunistically later.
-3. Migrate the legacy tree with `git mv`:
-   - `OVERVIEW.md` → `docs/design/overview.md`
-   - contract/reference docs (APIs, file formats, config references) →
-     `docs/specs/<name>.md`; other subsystem docs → `docs/design/<name>.md`
-   - `learnings/*` → fold each into the right doc now and delete it; a
-     learning not yet foldable moves to the `.memory/` inbox.
-
-   The old directory must end up gone.
-4. Update **every** reference to the old paths — they are load-bearing.
-   Search broadly (`grep -rIn 'yeti\|cairn' . --exclude-dir=.git`) and
-   expect hits in: `AGENTS.md`/`CLAUDE.md`/`.github/copilot-instructions.md`,
-   workflow `paths-ignore` lists (rename, don't drop — though `docs/**` is
-   often already listed, making the old entry deletable), coverage ignores
-   (`codecov.yml`), `.mill.toml` context docs, `.github/prompts/*.md`,
-   `.knowledge/README.md`, and doc-consistency tests that pin literal old
-   paths (e.g. chairlift's `internal/installcheck`).
-5. Add (or update) a short "Documentation rules" section in `AGENTS.md`
-   pointing at `docs/README.md`'s table and conventions, and stating that
-   repo-local decisions get an ADR in `docs/adr/` while org-wide ones go
-   to frostyard/core.
-6. Run the repo's gate (`make ci` or equivalent). Fix what the move broke;
-   weaken nothing.
-7. Commit the scaffold+migration separately from content rewrites:
-   `docs: adopt core docs shape; fold yeti/ into docs/ (frostyard/core ADR-0025)`.
+   canonical template:
+   `https://raw.githubusercontent.com/frostyard/core/main/docs/<category>/TEMPLATE.md`.
+2. Model `docs/README.md` on core's [docs index](https://github.com/frostyard/core/blob/main/docs/README.md).
+   Include the category table, index and conventions. Index existing
+   `docs/*.md` in place; categorize them when you next edit them.
+3. Add `docs/org-adrs.md` for the core decisions that bind the repository
+   and link it from the index. Add a "Documentation rules" section to
+   `AGENTS.md` pointing to the index and its conventions. Keep repo-local
+   decisions in `docs/adr/` and org-wide decisions in core.
+4. Run `make ci` or the repository's equivalent without weakening it.
+   Commit the scaffold separately from content rewrites.
 
 ## Keeping the docs current
 

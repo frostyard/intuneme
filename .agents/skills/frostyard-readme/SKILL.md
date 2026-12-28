@@ -95,14 +95,13 @@ as untrue in the pull request.
 
 ## Best examples
 
-These READMEs were the best of their kind in the survey of 2026-11-06. Read
-one before you write; none has the marker, the status line and the
-documentation line yet.
+Read an example for your repository kind before you write. Follow the
+spec for required sections, even where an example differs.
 
 | Kind | Example | What to copy |
 | --- | --- | --- |
 | `tool` | frostyard/nsl | A tagline, a short lead, features with a link each, a short start, all detail on the site |
-| `library` | frostyard/snowkit | `go get`, a package table, links to pkg.go.dev and the design |
+| `library` | frostyard/std | `go get`, a package table, links to pkg.go.dev and the design |
 | `app` | frostyard/igloo | The Flatpak install and remove commands |
 | `website` | frostyard/frostyard-org (2026-11 rewrite) | What the site covers, with links to live pages |
 | `image` | frostyard/snosi | The images table and the download links |
