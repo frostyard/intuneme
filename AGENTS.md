@@ -229,11 +229,15 @@ interactive `intuneme shell` administration still uses the container password.
 
 ## Host authorization and upgrade invariants
 
-The generated host polkit rule matches `subject.uid`, the configured machine,
-and the configured non-root username. Never restore a group-wide `shell` grant:
-it also authorizes root and unrelated-container shells. Linger setup (`systemd-run --machine`)
-uses the start command's authenticated sudo session; ordinary user sessions
-still use the scoped passwordless shell grant.
+The generated host polkit rule matches `subject.user`, the configured machine,
+and the same configured non-root username as the shell target. Polkit exposes
+that account name as a string; `subject.uid` is not available before 127. Quote
+the name as a JavaScript string literal. If `host_uid` is set explicitly but
+`host_user` is missing or empty, refuse to install the rule; never infer the
+caller from `$USER` or a numeric UID in that case. Never restore a group-wide
+`shell` grant: it also authorizes root and unrelated-container shells. Linger
+setup (`systemd-run --machine`) uses the start command's authenticated sudo
+session; ordinary user sessions still use the scoped passwordless shell grant.
 
 `machine-exec` is a second copy of the trusted Go binary, dispatched by argv[0],
 using the same root-owned TOML config. It validates the target, accepts only

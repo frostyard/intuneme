@@ -543,7 +543,23 @@ The `--root` persistent flag overrides the default data directory (`~/.local/sha
 
 Go version: 1.27
 
-Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` for the `org.freedesktop.machine1.shell` action. Its conditions name the configured caller UID, machine and non-root user, and no group, on any distribution. `init` installs it. `start` writes it again, whatever the file holds, when it reaches that step. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper.
+`provision.InstallPolkitRule()` generates the host rule (`50-intuneme.rules`)
+for `org.freedesktop.machine1.shell`. It matches `subject.user`, the exact
+configured machine, and the same configured non-root account as the shell
+target. In [polkit's JavaScript backend](https://github.com/polkit-org/polkit/blob/126/src/polkitbackend/polkitbackendduktapeauthority.c),
+`subject.user` is the account name from `getpwuid`, or a decimal UID string if
+that lookup fails. The rule generator rejects numeric names and substitutes
+complete JSON string literals for the account and machine in one pass, so
+placeholder text inside a name stays literal. `subject.uid` arrived in polkit
+127 and would not match on older hosts. When a config explicitly sets `host_uid`
+but omits `host_user`, the loader does not use `$USER` as a substitute and
+policy installation fails until the account name is set. This does not change
+the helpers' numeric UID handling.
+
+`init` installs the generated rule, and `start` replaces any existing rule
+when it reaches the security refresh. The rule grants no host shells or
+machine or image management actions. `stop` and the MCP bind use the scoped
+root-owned `machine-exec` helper.
 
 ## Storage Layout
 
@@ -577,7 +593,7 @@ intuneme installs these on the host (all reversible via `destroy`):
 
 | Artifact | Path | Installed by | Removed by |
 |----------|------|--------------|------------|
-| Polkit rule | `/etc/polkit-1/rules.d/50-intuneme.rules` | `init` (reinstalled by `start`) | `destroy` |
+| Polkit rule | `/etc/polkit-1/rules.d/50-intuneme.rules` | `init` (refreshed by `start`) | `destroy` |
 | Sudoers rule | `/etc/sudoers.d/intuneme-exec` | `init` (reinstalled by `start`) | `destroy` |
 | Udev rules (YubiKey) | `/run/udev/rules.d/70-intuneme-yubikey.rules` | `start` | `stop`, `destroy` |
 | Udev rules (video) | `/run/udev/rules.d/70-intuneme-video.rules` | `start` | `stop`, `destroy` |

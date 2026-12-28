@@ -9,40 +9,69 @@ import (
 )
 
 func TestHostShellAuthorizationDecisions(t *testing.T) {
-	rule, err := polkitRule("intuneme", "alice", 1000)
-	if err != nil {
-		t.Fatal(err)
-	}
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatal("node required for polkit decision tests")
 	}
-	harness := `let rule; const polkit={Result:{YES:"yes"},addRule:r=>rule=r};
+	const machine = "intuneme"
+	check := func(t *testing.T, rule, user string) {
+		t.Helper()
+		// The first case models polkit before 127: the caller has a name
+		// and no uid property. Refusals must leave the decision to polkit.
+		harness := `let rule; const polkit={Result:{YES:"yes"},addRule:r=>rule=r};
 ` + rule + `
-for (const [id,machine,user,uid,want] of [
- ["shell","intuneme","alice",1000,"yes"],
- ["shell","intuneme","root",1000,undefined],
- ["shell","intuneme","0",1000,undefined],
- ["shell","intuneme","1000",1000,undefined],
- ["shell","intuneme","bob",1000,undefined],
- ["shell","other","alice",1000,undefined],
- ["shell",".host","alice",1000,undefined],
- ["shell","intuneme","alice",1001,undefined],
- ["host-shell",".host","alice",1000,undefined],
- ["manage-machines","intuneme","alice",1000,undefined],
- ["shell",undefined,undefined,1000,undefined]
+const [machine, user] = process.argv.slice(1);
+for (const [id, targetMachine, targetUser, subject, want] of [
+ ["shell", machine, user, {user}, "yes"],
+ ["shell", machine, user, {user, uid:1000}, "yes"],
+ ["shell", machine, user, {user:"bob", uid:1000}, undefined],
+ ["shell", machine, user, {uid:1000}, undefined],
+ ["shell", machine, user, {user:"1000"}, undefined],
+ ["shell", machine, user, {user:user.toUpperCase()}, undefined],
+ ["shell", machine, "root", {user}, undefined],
+ ["shell", machine, "0", {user}, undefined],
+ ["shell", machine, "1000", {user}, undefined],
+ ["shell", machine, "bob", {user}, undefined],
+ ["shell", "other", user, {user}, undefined],
+ ["shell", ".host", user, {user}, undefined],
+ ["host-shell", ".host", user, {user}, undefined],
+ ["login", machine, user, {user}, undefined],
+ ["manage-machines", machine, user, {user}, undefined],
+ ["manage-images", machine, user, {user}, undefined],
+ ["shell", undefined, user, {user}, undefined],
+ ["shell", machine, undefined, {user}, undefined]
 ]) {
- const got=rule({id:"org.freedesktop.machine1."+id,lookup:k=>({machine,user})[k]}, {uid,isInGroup:()=>true});
- if(got!==want)throw new Error(JSON.stringify({id,machine,user,uid,got,want}));
+ const action = {id:"org.freedesktop.machine1." + id, lookup:k=>({machine:targetMachine, user:targetUser})[k]};
+ const got = rule(action, {...subject, isInGroup:()=>true});
+ if (got !== want) throw new Error(JSON.stringify({id, targetMachine, targetUser, subject, got, want}));
 }
 `
-	if out, err := exec.Command(node, "-e", harness).CombinedOutput(); err != nil {
-		t.Fatalf("policy: %v: %s", err, out)
-	}
-	for _, user := range []string{"root", "0", "00", "1000"} {
-		if _, err := polkitRule("intuneme", user, 1000); err == nil {
-			t.Fatal("accepted root identity")
+		if out, err := exec.Command(node, "-e", harness, machine, user).CombinedOutput(); err != nil {
+			t.Fatalf("policy: %v: %s", err, out)
 		}
+	}
+	for _, user := range []string{"alice", `EXAMPLE\al"ice@USER@@MACHINE@`} {
+		t.Run(user, func(t *testing.T) {
+			rule, err := polkitRule(machine, user, 1000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, rule, user)
+		})
+	}
+}
+
+func TestHostShellRejectsInvalidIdentity(t *testing.T) {
+	for _, user := range []string{"", "root", "0", "00", "1000", "-1000", "al\x00ice", "al\xffice"} {
+		t.Run(user, func(t *testing.T) {
+			r := &mockRunner{}
+			if err := InstallPolkitRule(r, t.TempDir(), "intuneme", user, 1000); err == nil {
+				t.Fatalf("accepted invalid host user %q", user)
+			}
+			if len(r.commands) != 0 {
+				t.Fatalf("ran commands for invalid user %q: %v", user, r.commands)
+			}
+		})
 	}
 }
 

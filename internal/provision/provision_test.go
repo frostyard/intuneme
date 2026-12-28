@@ -731,7 +731,7 @@ func TestPolkitRuleIsScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(rule, `action.id == "org.freedesktop.machine1.shell"`) {
+	if !strings.Contains(rule, `action.id === "org.freedesktop.machine1.shell"`) {
 		t.Errorf("rule must allow interactive container shells: %s", rule)
 	}
 	for _, forbidden := range []string{

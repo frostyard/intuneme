@@ -8,13 +8,20 @@ run as your configured numeric user. Container administration requiring sudo
 must use an interactive `intuneme shell` session. The session restarts only the
 Microsoft device broker through a scoped container D-Bus policy.
 
-After upgrading, run `intuneme start` even if the container is already running.
-It authenticates and refreshes the security policy without rebooting the
-container. A failed policy update stops the command with an error.
+After upgrading, run a regular `intuneme start` even if the container is
+already running. It refreshes the security policy without rebooting a running
+container. A missing rootfs, dry run, or failed sudo authentication stops the
+refresh before any policy is written. Rerun without dry run or fix the reported
+error and retry. If you suspect an older broad rule is still on disk, see
+[troubleshooting](../troubleshooting.md).
 
-Passwordless container shells are limited to your configured user and machine;
-root shells require authentication. MCP mounts require Linux 5.12+ and accept a user-owned directory
-and remain read-only. Install the CLI in a root-owned path before upgrading
+The host polkit rule compares your account name to `host_user` and allows a
+passwordless shell only as that same non-root user in the configured container.
+It works with older polkit versions that expose the caller's name but not UID.
+If `host_uid` is set in your [configuration](configuration.md), set `host_user`
+to the matching account name; `start` won't install a rule with just the UID.
+MCP mounts require Linux 5.12+, accept a user-owned directory, and remain
+read-only. Install the CLI in a root-owned path before upgrading
 with `intuneme start`; a user-owned development build cannot refresh privileged
 helpers. Older running installations can still be stopped or recreated through
 an authenticated fallback when the machine helper has not yet been installed.

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/frostyard/clix"
 	"github.com/frostyard/intuneme/internal/nshelper"
@@ -593,29 +594,42 @@ allow systemd_machined_t user_tmp_t:lnk_file { read };
 // root-owned machine helper, and host shells / image management are never
 // granted.
 func polkitRule(machine, user string, uid int) (string, error) {
-	_, numericUser := strconv.ParseUint(user, 10, 32)
-	if user == "root" || numericUser == nil {
-		return "", fmt.Errorf("root shell grants are forbidden")
-	}
 	if uid <= 0 || uint64(uid) >= math.MaxUint32 {
 		return "", fmt.Errorf("invalid host uid")
+	}
+	if user == "" {
+		return "", fmt.Errorf("set host_user to the configured account name to install the host polkit rule")
+	}
+	if user == "root" {
+		return "", fmt.Errorf("root shell grants are forbidden")
+	}
+	// Polkit falls back to a signed decimal UID string when getpwuid fails.
+	// Never use one as either the caller name or the target account.
+	if _, err := strconv.ParseUint(strings.TrimPrefix(user, "-"), 10, 32); err == nil {
+		return "", fmt.Errorf("numeric host_user is not allowed in the host polkit rule")
+	}
+	if !utf8.ValidString(user) || strings.ContainsRune(user, 0) {
+		return "", fmt.Errorf("invalid host_user for the host polkit rule")
 	}
 	cfg := nshelper.Config{Machine: machine, User: user, UID: uint32(uid), GID: uint32(uid), Home: "/", Rootfs: "/"}
 	if err := cfg.Validate(); err != nil {
 		return "", err
 	}
+	// JSON string literals preserve quotes and backslashes in account names.
+	// Polkit exposes the account name as subject.user; subject.uid needs 127+.
 	machineJSON, _ := json.Marshal(machine)
 	userJSON, _ := json.Marshal(user)
-	return fmt.Sprintf(`// Only the configured caller and non-root container identity are passwordless.
+	const ruleTemplate = `// Only the configured caller and non-root container identity are passwordless.
 polkit.addRule(function(action, subject) {
-    if (action.id == "org.freedesktop.machine1.shell" &&
-        subject.uid == %d &&
-        action.lookup("machine") == %s &&
-        action.lookup("user") == %s) {
+    if (action.id === "org.freedesktop.machine1.shell" &&
+        subject.user === @USER@ &&
+        action.lookup("machine") === @MACHINE@ &&
+        action.lookup("user") === @USER@) {
         return polkit.Result.YES;
     }
 });
-`, uid, machineJSON, userJSON), nil
+`
+	return strings.NewReplacer("@USER@", string(userJSON), "@MACHINE@", string(machineJSON)).Replace(ruleTemplate), nil
 }
 
 // InstallPolkitRule installs the polkit rule on the host using sudo.
