@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # fix-selinux.sh — Fix intuneme shell access on SELinux-enforcing systems (Fedora, Bazzite, etc.)
 #
-# Three issues prevent 'intuneme shell' from working out of the box:
+# 'intuneme init' does the same repair on hosts with SELinux enabled. This script
+# does it in place for an existing install. Two issues prevent 'intuneme shell'
+# from working:
 #
-#   1. The polkit rule installed by 'intuneme init' checks for the "sudo" group,
-#      but Fedora/RHEL-based systems use "wheel" instead.
-#
-#   2. The rootfs lives under ~/.local/share/ with data_home_t SELinux label,
+#   1. The rootfs lives under ~/.local/share/ with data_home_t SELinux label,
 #      which systemd-machined is not permitted to read.
 #
-#   3. systemd-machined lacks SELinux permissions to open and use PTY devices
+#   2. systemd-machined lacks SELinux permissions to open and use PTY devices
 #      (user_devpts_t) needed for an interactive shell session.
 #
 # Usage: bash fix-selinux.sh [--rootfs <path>]
@@ -17,7 +16,6 @@
 set -euo pipefail
 
 ROOTFS="${HOME}/.local/share/intuneme/rootfs"
-POLKIT_RULE="/etc/polkit-1/rules.d/50-intuneme.rules"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -31,20 +29,6 @@ if [[ ! -d "$ROOTFS" ]]; then
     echo "Run 'intuneme init' first, or pass --rootfs <path>" >&2
     exit 1
 fi
-
-echo "==> Fixing polkit rule (adding wheel group support)..."
-sudo tee "$POLKIT_RULE" > /dev/null <<'EOF'
-polkit.addRule(function(action, subject) {
-    if ((action.id == "org.freedesktop.machine1.manage-machines" ||
-         action.id == "org.freedesktop.machine1.manage-images" ||
-         action.id == "org.freedesktop.machine1.login" ||
-         action.id == "org.freedesktop.machine1.shell" ||
-         action.id == "org.freedesktop.machine1.host-shell") &&
-        (subject.isInGroup("sudo") || subject.isInGroup("wheel"))) {
-        return polkit.Result.YES;
-    }
-});
-EOF
 
 echo "==> Relabeling rootfs as container_file_t..."
 sudo semanage fcontext -a -t container_file_t "${ROOTFS}(/.*)?" 2>/dev/null || true

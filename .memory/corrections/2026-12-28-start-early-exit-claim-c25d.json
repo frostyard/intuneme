@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-28",
+  "scope": "docs",
+  "correction": "Belief: every start except a dry run replaces the host polkit rule. Reality: start stops before that step with no rootfs or a failed sudo -v and leaves the old file, so users without a working install need the path to delete.",
+  "evidence": "Blocking review of 29f53b9ed584d8c652a828b42f57071d3c8018c4 (fix/remove-broad-polkit-script): runStart in cmd/start.go checks the rootfs and runs sudo -v before refreshStartSecurity.",
+  "promoted_to": "AGENTS.md"
+}

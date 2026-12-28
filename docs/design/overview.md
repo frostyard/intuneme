@@ -544,7 +544,7 @@ The `--root` persistent flag overrides the default data directory (`~/.local/sha
 
 Go version: 1.27
 
-Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` and allows both `sudo` and `wheel` groups to open an interactive shell in a **local container** only (`org.freedesktop.machine1.shell`). Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy of the same rule.
+Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` for the `org.freedesktop.machine1.shell` action. Its conditions name the configured caller UID, machine and non-root user, and no group, on any distribution. `init` installs it. `start` writes it again, whatever the file holds, when it reaches that step. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy with example values.
 
 ## Storage Layout
 
@@ -578,7 +578,7 @@ intuneme installs these on the host (all reversible via `destroy`):
 
 | Artifact | Path | Installed by | Removed by |
 |----------|------|--------------|------------|
-| Polkit rule | `/etc/polkit-1/rules.d/50-intuneme.rules` | `init` | `destroy` |
+| Polkit rule | `/etc/polkit-1/rules.d/50-intuneme.rules` | `init` (reinstalled by `start`) | `destroy` |
 | Sudoers rule | `/etc/sudoers.d/intuneme-exec` | `init` (reinstalled by `start`) | `destroy` |
 | Udev rules (YubiKey) | `/run/udev/rules.d/70-intuneme-yubikey.rules` | `start` | `stop`, `destroy` |
 | Udev rules (video) | `/run/udev/rules.d/70-intuneme-video.rules` | `start` | `stop`, `destroy` |

@@ -151,6 +151,11 @@ decision rationale rather than user-facing guides.
   does` list when a feature is added or removed.
 - User-facing docs are separate: the MkDocs site content lives in `site/`
   (`mkdocs.yml`, published to GitHub Pages).
+- A statement that a command always changes a host file names the exits
+  before that step (for `start`: no rootfs, a failed `sudo -v`, dry run) and
+  what a user who cannot reach the step does instead.
+- Describe a polkit rule by its conditions. Never state who it lets in
+  without a check of the `subject` fields in each supported polkit version.
 - A plan step that reports host or container state names, for each check,
   how an absent path, a path the user may not read and a present one
   differ; it never takes a loader's default or a fallback value (such as

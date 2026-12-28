@@ -42,6 +42,25 @@ Common issues and solutions. Click an item to expand it.
     intuneme init --force
     ```
 
+??? question "You ran an older copy of `scripts/fix-selinux.sh`"
+    Older copies of the script also replaced intuneme's polkit rule with a broad one that gave every member of the `sudo` and `wheel` groups passwordless access to host shells and to all machines and images. The current script changes only SELinux. Do not run an older copy again.
+
+    Check the rule file:
+
+    ```bash
+    sudo cat /etc/polkit-1/rules.d/50-intuneme.rules
+    ```
+
+    A broad rule contains `subject.isInGroup`. The rule that intuneme writes now contains `subject.uid ==` and no group.
+
+    If the file holds a broad rule and you have a working install, run `intuneme start` with intuneme 0.20.4 or later. It writes the rule file again, also when the container is already running. `start` first runs `sudo -v`, so `sudo` can ask for your password. Then check the file again: if `start` fails, the file may not have been replaced.
+
+    If you have no working install, or the file still holds a broad rule, delete it:
+
+    ```bash
+    sudo rm /etc/polkit-1/rules.d/50-intuneme.rules
+    ```
+
 ??? question "intune-portal crashes with \"No authorization protocol specified\""
     The Xauthority file is not being forwarded into the container. Check that your host has an Xauthority file in `$XAUTHORITY` or `/run/user/$UID/`.
 
