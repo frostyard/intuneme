@@ -31,11 +31,11 @@ Pre-built packages are available on the [GitHub releases page](https://github.co
 Install the binary from our release archive. The release has no Arch package, so `pacman` does not update it: repeat these steps for a new version.
 
 ```bash
-# Replace X.Y.Z with the version you want
-curl -fLO https://github.com/frostyard/intuneme/releases/download/vX.Y.Z/intuneme_X.Y.Z_linux_amd64.tar.gz
-curl -fLO https://github.com/frostyard/intuneme/releases/download/vX.Y.Z/checksums.txt
-sha256sum -c --ignore-missing checksums.txt
-tar -xzf intuneme_X.Y.Z_linux_amd64.tar.gz intuneme
+# Replace X.Y.Z with the latest release; a failed step stops the rest
+curl -fLO https://github.com/frostyard/intuneme/releases/download/vX.Y.Z/intuneme_X.Y.Z_linux_amd64.tar.gz &&
+curl -fLO https://github.com/frostyard/intuneme/releases/download/vX.Y.Z/checksums.txt &&
+sha256sum -c --ignore-missing checksums.txt &&
+tar -xzf intuneme_X.Y.Z_linux_amd64.tar.gz intuneme &&
 sudo install -m 0755 intuneme /usr/local/bin/intuneme
 ```
 
