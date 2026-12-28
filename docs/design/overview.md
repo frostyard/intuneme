@@ -32,7 +32,6 @@ ubuntu-intune/        Container image definition
 ├── Containerfile     Multi-stage build (Ubuntu 24.04 base)
 ├── build_files/      Build script (package install, PAM config, patches)
 └── system_files/     Static config files copied into image
-polkit/               Polkit rule reference for machinectl access (actual rule generated inline)
 scripts/              Build helpers (completions, manpages, SELinux, desktop item installer)
 site/                 MkDocs documentation site content (user-facing)
 mkdocs.yml            MkDocs config (materialx theme, published to GitHub Pages)
@@ -544,7 +543,7 @@ The `--root` persistent flag overrides the default data directory (`~/.local/sha
 
 Go version: 1.27
 
-Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` for the `org.freedesktop.machine1.shell` action. Its conditions name the configured caller UID, machine and non-root user, and no group, on any distribution. `init` installs it. `start` writes it again, whatever the file holds, when it reaches that step. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy with example values.
+Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` for the `org.freedesktop.machine1.shell` action. Its conditions name the configured caller UID, machine and non-root user, and no group, on any distribution. `init` installs it. `start` writes it again, whatever the file holds, when it reaches that step. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper.
 
 ## Storage Layout
 

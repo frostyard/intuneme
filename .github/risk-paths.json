@@ -83,11 +83,6 @@
       "why": "auth: host udev rules and the hotplug script that udev runs as root"
     },
     {
-      "glob": "polkit/**",
-      "level": "L1",
-      "why": "auth: the host polkit rule"
-    },
-    {
       "glob": "ubuntu-intune/**",
       "level": "L1",
       "why": "auth: the container image, with its sudoers, polkit and PAM files"
