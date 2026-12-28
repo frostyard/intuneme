@@ -33,7 +33,7 @@ ubuntu-intune/        Container image definition
 ├── build_files/      Build script (package install, PAM config, patches)
 └── system_files/     Static config files copied into image
 polkit/               Polkit rule reference for machinectl access (actual rule generated inline)
-scripts/              Build helpers (completions, manpages, SELinux, desktop item installer)
+scripts/              Build helpers (completions, manpages, desktop item installer)
 site/                 MkDocs documentation site content (user-facing)
 mkdocs.yml            MkDocs config (materialx theme, published to GitHub Pages)
 ```
@@ -544,7 +544,7 @@ The `--root` persistent flag overrides the default data directory (`~/.local/sha
 
 Go version: 1.27
 
-Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` and allows both `sudo` and `wheel` groups to open an interactive shell in a **local container** only (`org.freedesktop.machine1.shell`). Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy of the same rule.
+Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` and allows only the configured caller UID to open an interactive shell (`org.freedesktop.machine1.shell`) in the configured machine as the configured non-root user. It names no group, on any distribution. `init` installs it, and every `start` except a dry run replaces the file, whatever it holds. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy with example values.
 
 ## Storage Layout
 
@@ -578,7 +578,7 @@ intuneme installs these on the host (all reversible via `destroy`):
 
 | Artifact | Path | Installed by | Removed by |
 |----------|------|--------------|------------|
-| Polkit rule | `/etc/polkit-1/rules.d/50-intuneme.rules` | `init` | `destroy` |
+| Polkit rule | `/etc/polkit-1/rules.d/50-intuneme.rules` | `init` (reinstalled by `start`) | `destroy` |
 | Sudoers rule | `/etc/sudoers.d/intuneme-exec` | `init` (reinstalled by `start`) | `destroy` |
 | Udev rules (YubiKey) | `/run/udev/rules.d/70-intuneme-yubikey.rules` | `start` | `stop`, `destroy` |
 | Udev rules (video) | `/run/udev/rules.d/70-intuneme-video.rules` | `start` | `stop`, `destroy` |

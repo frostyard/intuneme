@@ -30,17 +30,22 @@ Common issues and solutions. Click an item to expand it.
 ??? question "`intuneme shell` fails on Fedora/Bazzite (SELinux)"
     `intuneme init` handles this automatically: it relabels the rootfs as `container_file_t` and installs a policy module that grants `systemd-machined` the PTY access it needs for `machinectl shell`.
 
-    If you upgraded from an older install and did not re-run `init`, use the provided script:
-
-    ```bash
-    bash scripts/fix-selinux.sh
-    ```
-
-    Alternatively, re-run initialization:
+    If you upgraded from an older install and did not re-run `init`, re-run initialization:
 
     ```bash
     intuneme init --force
     ```
+
+    !!! warning "If you ran `scripts/fix-selinux.sh` in the past"
+        That script is removed. It replaced intuneme's polkit rule with a broad one that gave every member of the `sudo` and `wheel` groups passwordless access to host shells and to all machines and images. Check the rule file:
+
+        ```bash
+        sudo cat /etc/polkit-1/rules.d/50-intuneme.rules
+        ```
+
+        A broad rule contains `subject.isInGroup`. The narrow rule contains `subject.uid ==` and no group: it allows 1 user to open a shell in 1 container as 1 non-root user.
+
+        If the file holds the broad rule, run `intuneme start` with intuneme 0.20.4 or later. It writes the narrow rule again, also when the container is already running. `start` first runs `sudo -v`, so `sudo` can ask for your password. If `start` stops with an error, check the file again.
 
 ??? question "intune-portal crashes with \"No authorization protocol specified\""
     The Xauthority file is not being forwarded into the container. Check that your host has an Xauthority file in `$XAUTHORITY` or `/run/user/$UID/`.
