@@ -98,6 +98,11 @@
       "why": "auth: the container image, with its sudoers, polkit and PAM files"
     },
     {
+      "glob": "scripts/fix-selinux.sh",
+      "level": "L1",
+      "why": "auth: changes the host SELinux policy as root"
+    },
+    {
       "glob": "cmd/extension.go",
       "level": "L1",
       "why": "auth: installs the extension's polkit action with sudo"

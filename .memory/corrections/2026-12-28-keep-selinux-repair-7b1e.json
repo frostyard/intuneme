@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-28",
+  "scope": "scripts/fix-selinux.sh",
+  "correction": "Before a script is removed for one bad part, check who still needs its other parts. init --force is no substitute for the in-place SELinux repair: it extracts a fresh image over the rootfs and resets the container password.",
+  "evidence": "Blocking review of 29f53b9ed584d8c652a828b42f57071d3c8018c4 (fix/remove-broad-polkit-script): cmd/init.go runs prepareInitRootfs and SetContainerPassword before finishInit. TestFixSELinuxScriptChangesOnlySELinux guards the script.",
+  "promoted_to": "fix_selinux_script_test.go"
+}

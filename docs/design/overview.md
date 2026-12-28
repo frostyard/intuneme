@@ -33,7 +33,7 @@ ubuntu-intune/        Container image definition
 ├── build_files/      Build script (package install, PAM config, patches)
 └── system_files/     Static config files copied into image
 polkit/               Polkit rule reference for machinectl access (actual rule generated inline)
-scripts/              Build helpers (completions, manpages, desktop item installer)
+scripts/              Build helpers (completions, manpages, SELinux, desktop item installer)
 site/                 MkDocs documentation site content (user-facing)
 mkdocs.yml            MkDocs config (materialx theme, published to GitHub Pages)
 ```
@@ -544,7 +544,7 @@ The `--root` persistent flag overrides the default data directory (`~/.local/sha
 
 Go version: 1.27
 
-Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` and allows only the configured caller UID to open an interactive shell (`org.freedesktop.machine1.shell`) in the configured machine as the configured non-root user. It names no group, on any distribution. `init` installs it, and every `start` except a dry run replaces the file, whatever it holds. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy with example values.
+Note: The polkit rule (`50-intuneme.rules`) is generated inline by `provision.InstallPolkitRule()` for the `org.freedesktop.machine1.shell` action. Its conditions name the configured caller UID, machine and non-root user, and no group, on any distribution. `init` installs it. `start` replaces the file, whatever it holds, right after `sudo -v` succeeds. A `start` that stops earlier (for example with no rootfs) and a dry run leave the file as it is. Host shells, image management, and broad machine management are deliberately not granted: `stop` and the MCP bind go through the scoped root-owned `machine-exec` helper. The `polkit/` directory contains a reference copy with example values.
 
 ## Storage Layout
 

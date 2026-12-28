@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-28",
+  "scope": "docs",
+  "correction": "Do not state who a polkit rule lets in from its text alone. Describe its conditions, and check the subject fields in the polkit versions of the supported hosts first.",
+  "evidence": "Blocking review of 29f53b9ed584d8c652a828b42f57071d3c8018c4 (fix/remove-broad-polkit-script): polkit 126 (Debian 13) sets no uid field on subject in polkitbackendduktapeauthority.c; 127 adds it.",
+  "promoted_to": "AGENTS.md"
+}
