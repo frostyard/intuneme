@@ -53,7 +53,7 @@ Common issues and solutions. Click an item to expand it.
 
     A broad rule contains `subject.isInGroup`. The rule that intuneme writes now contains `subject.uid ==` and no group.
 
-    If the file holds a broad rule and you have a working install, run `intuneme start` with intuneme 0.20.4 or later. It replaces the rule file, also when the container is already running. `start` first runs `sudo -v`, so `sudo` can ask for your password. Then check the file again: a `start` that stops early, for example because there is no rootfs, does not change it.
+    If the file holds a broad rule and you have a working install, run `intuneme start` with intuneme 0.20.4 or later. It writes the rule file again, also when the container is already running. `start` first runs `sudo -v`, so `sudo` can ask for your password. Then check the file again: if the write fails, or `start` stops early, for example because there is no rootfs, the old file stays.
 
     If you have no working install, or the file still holds a broad rule, delete it:
 
