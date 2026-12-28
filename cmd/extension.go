@@ -52,11 +52,6 @@ var extensionInstallCmd = &cobra.Command{
 				return os.MkdirAll(dest, 0755)
 			}
 
-			// Skip the polkit policy — it's installed separately to /usr/share/polkit-1/actions/
-			if filepath.Ext(path) == ".policy" {
-				return nil
-			}
-
 			data, err := extensionFS.ReadFile(path)
 			if err != nil {
 				return err
@@ -68,33 +63,6 @@ var extensionInstallCmd = &cobra.Command{
 			return fmt.Errorf("install extension files: %w", err)
 		}
 		rep.Message("Extension files installed to %s", extDir)
-
-		// Install polkit policy (needs sudo)
-		policyData, err := extensionFS.ReadFile("extension/org.frostyard.intuneme.policy")
-		if err != nil {
-			return fmt.Errorf("read polkit policy: %w", err)
-		}
-
-		tmpFile, err := os.CreateTemp("", "intuneme-policy-*.xml")
-		if err != nil {
-			return fmt.Errorf("create temp file: %w", err)
-		}
-		defer func() { _ = os.Remove(tmpFile.Name()) }()
-
-		if _, err := tmpFile.Write(policyData); err != nil {
-			_ = tmpFile.Close()
-			return fmt.Errorf("write temp file: %w", err)
-		}
-		_ = tmpFile.Close()
-
-		policyDest := "/etc/polkit-1/actions/org.frostyard.intuneme.policy"
-		if err := r.RunAttached("sudo", "mkdir", "-p", "/etc/polkit-1/actions"); err != nil {
-			return fmt.Errorf("create polkit actions dir: %w", err)
-		}
-		if err := r.RunAttached("sudo", "install", "-m", "0644", tmpFile.Name(), policyDest); err != nil {
-			return fmt.Errorf("install polkit policy (sudo cp): %w", err)
-		}
-		rep.Message("Polkit policy installed to %s", policyDest)
 
 		// Enable the extension
 		if err := r.RunAttached("gnome-extensions", "enable", extensionUUID); err != nil {

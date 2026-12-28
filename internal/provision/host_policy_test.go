@@ -59,13 +59,6 @@ for (const [id, targetMachine, targetUser, subject, want] of [
 			check(t, rule, user)
 		})
 	}
-	t.Run("reference", func(t *testing.T) {
-		rule, err := os.ReadFile("../../polkit/50-intuneme.rules")
-		if err != nil {
-			t.Fatal(err)
-		}
-		check(t, string(rule), "example-user")
-	})
 }
 
 func TestHostShellRejectsInvalidIdentity(t *testing.T) {

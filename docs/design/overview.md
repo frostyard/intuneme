@@ -32,7 +32,6 @@ ubuntu-intune/        Container image definition
 ├── Containerfile     Multi-stage build (Ubuntu 24.04 base)
 ├── build_files/      Build script (package install, PAM config, patches)
 └── system_files/     Static config files copied into image
-polkit/               Polkit rule reference for machinectl access (actual rule generated inline)
 scripts/              Build helpers (completions, manpages, SELinux, desktop item installer)
 site/                 MkDocs documentation site content (user-facing)
 mkdocs.yml            MkDocs config (materialx theme, published to GitHub Pages)
@@ -557,9 +556,10 @@ but omits `host_user`, the loader does not use `$USER` as a substitute and
 policy installation fails until the account name is set. This does not change
 the helpers' numeric UID handling.
 
-The rule grants no host shells or machine or image management actions. `stop`
-and the MCP bind use the scoped root-owned `machine-exec` helper. The `polkit/`
-directory holds a reference copy of the rule.
+`init` installs the generated rule, and `start` replaces any existing rule
+when it reaches the security refresh. The rule grants no host shells or
+machine or image management actions. `stop` and the MCP bind use the scoped
+root-owned `machine-exec` helper.
 
 ## Storage Layout
 
@@ -598,7 +598,7 @@ intuneme installs these on the host (all reversible via `destroy`):
 | Udev rules (YubiKey) | `/run/udev/rules.d/70-intuneme-yubikey.rules` | `start` | `stop`, `destroy` |
 | Udev rules (video) | `/run/udev/rules.d/70-intuneme-video.rules` | `start` | `stop`, `destroy` |
 | Udev helper script | `/usr/local/lib/intuneme/usb-hotplug` | `start` | `stop`, `destroy` |
-| Extension polkit policy | `/etc/polkit-1/actions/org.frostyard.intuneme.policy` | `extension install` | `destroy --all` |
+| Old extension polkit action | `/etc/polkit-1/actions/org.frostyard.intuneme.policy` | Older versions of `extension install` only | `destroy --all` |
 | GNOME extension | `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/` | `extension install` | `destroy --all` |
 | D-Bus broker service | `~/.local/share/dbus-1/services/com.microsoft.identity.broker1.service` | `config broker-proxy enable` | `config broker-proxy disable`, `destroy --all` |
 | SELinux policy | System policy store | `init` (if SELinux) | Manual |
@@ -637,7 +637,7 @@ Snapshots publish only after a push to `main`: the job runs only after a success
 - The `Verify` job prepares subordinate UID/GID maps and sets `INTUNEME_REQUIRE_KERNEL_TESTS=1`, so `TestHelperKernelBoundary` (`internal/nshelper`) fails there instead of skipping.
 - `mise.toml` pins golangci-lint and Node (the template gate); `mise.lock` holds their checksums. Go comes from `go.mod`. `make lint` fails unless the installed golangci-lint is the pin and was built with a Go minor no older than `go.mod`'s.
 - `verify-template` runs `scripts/check-template.mjs` and its Node test. They are byte-identical copies from bketelsen/agentic-template and check the agent aliases, the `docs/README.md` index, `.github/risk-paths.json`, `.memory/corrections/` and the hash pins of the 2 files copied from core. `corrections-base` fails when `BASE` does not resolve, and skips with a notice when `BASE` has no `scripts/check-corrections.mjs`.
-- `.github/risk-paths.json` lists the paths whose pull requests get a level label from the `.github/workflows/risk-paths.yml` caller of core's `pr-triage.yml`: governance and CI files, the release configuration and its hooks, every file that runs `sudo` (`internal/nshelper`, `internal/sudoers`, `internal/sudo`, `internal/nspawn`, `internal/provision`, `internal/udev`, `internal/nvidia`, `internal/puller`, and `cmd/start.go`, `cmd/destroy.go`, `cmd/recreate.go`, `cmd/extension.go`), the other privileged entry points (`main.go`, `cmd/init.go`, `cmd/udev.go`, `cmd/stop.go`), the polkit files, the scripts in `scripts/`, `ubuntu-intune/` and its cosign key. Each entry has a `level` (L1 or L2 here, `default_level` L3 for any other path); the caller adds `level:L1` to `level:L4` and `risk:high` for L1 and L2, and removes `ready-for-human` when the head moves (core ADR-0068, ADR-0077, ADR-0078). Each `why` of an L1 or L2 entry starts with a category of core's risk-paths spec. `risk_paths_test.go` fails when a non-test Go file that calls `"sudo"` or an install, remove or helper function of `sudoers`, `udev`, `nshelper` or `provision`, an entry point in its `privilegedRequired` list, or a `scripts/*.sh` matches no glob, or when an L1 or L2 `why` names no allowed category.
+- `.github/risk-paths.json` lists the paths whose pull requests get a level label from the `.github/workflows/risk-paths.yml` caller of core's `pr-triage.yml`: governance and CI files, the release configuration and its hooks, every file that runs `sudo` (`internal/nshelper`, `internal/sudoers`, `internal/sudo`, `internal/nspawn`, `internal/provision`, `internal/udev`, `internal/nvidia`, `internal/puller`, and `cmd/start.go`, `cmd/destroy.go`, `cmd/recreate.go`), the other privileged entry points (`main.go`, `cmd/init.go`, `cmd/udev.go`, `cmd/stop.go`), the polkit files, the scripts in `scripts/`, `ubuntu-intune/` and its cosign key. Each entry has a `level` (L1 or L2 here, `default_level` L3 for any other path); the caller adds `level:L1` to `level:L4` and `risk:high` for L1 and L2, and removes `ready-for-human` when the head moves (core ADR-0068, ADR-0077, ADR-0078). Each `why` of an L1 or L2 entry starts with a category of core's risk-paths spec. `risk_paths_test.go` fails when a non-test Go file that calls `"sudo"` or an install, remove or helper function of `sudoers`, `udev`, `nshelper` or `provision`, an entry point in its `privilegedRequired` list, or a `scripts/*.sh` matches no glob, or when an L1 or L2 `why` names no allowed category.
 
 ## Documentation Site
 
