@@ -26,7 +26,7 @@ go install github.com/frostyard/intuneme@latest
 sudo install -m 0755 "$(go env GOPATH)/bin/intuneme" /usr/local/bin/intuneme
 ```
 
-Install to a root-owned path, as the second line does: `intuneme start` refreshes its privileged helpers only from a root-owned binary. [Installation](https://frostyard.github.io/intuneme/getting-started/installation/) lists the `.deb` and `.rpm` packages, the AUR packages and the requirements.
+Install to a root-owned path, as the second line does: `intuneme start` refreshes its privileged helpers only from a root-owned binary. [Installation](https://frostyard.github.io/intuneme/getting-started/installation/) lists the `.deb` and `.rpm` packages and the steps for Arch Linux. The AUR packages `intuneme` and `intuneme-bin` are not ours, are old and miss security fixes: do not use them.
 
 ## Use
 

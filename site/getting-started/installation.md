@@ -26,12 +26,23 @@ Pre-built packages are available on the [GitHub releases page](https://github.co
     sudo rpm -i frostyard-intuneme-X.Y.Z-1.x86_64.rpm
     ```
 
-## Arch Linux (AUR)
+## Arch Linux
 
-Arch Linux users can install `intuneme` or `intuneme-bin` from the Arch User Repository (AUR):
+Install the binary from our release archive. The release has no Arch package, so `pacman` does not update it: repeat these steps for a new version.
 
-- [intuneme](https://aur.archlinux.org/packages/intuneme) (build from source)
-- [intuneme-bin](https://aur.archlinux.org/packages/intuneme-bin) (pre-compiled binary)
+```bash
+# Replace X.Y.Z with the latest release; a failed step stops the rest
+curl -fLO https://github.com/frostyard/intuneme/releases/download/vX.Y.Z/intuneme_X.Y.Z_linux_amd64.tar.gz &&
+curl -fLO https://github.com/frostyard/intuneme/releases/download/vX.Y.Z/checksums.txt &&
+sha256sum -c --ignore-missing checksums.txt &&
+tar -xzf intuneme_X.Y.Z_linux_amd64.tar.gz intuneme &&
+sudo install -m 0755 intuneme /usr/local/bin/intuneme
+```
+
+!!! warning "Do not use the AUR packages"
+    The packages `intuneme` and `intuneme-bin` in the Arch User Repository are not ours. In December 2026 both are still version 0.19.0 and flagged out of date. They miss the security fixes in 0.20.4 and later releases.
+
+    If you installed one of them, remove it with `sudo pacman -R intuneme` or `sudo pacman -R intuneme-bin`, install the release as above, then run `intuneme start` to refresh the security policy on the host.
 
 ## go install
 
