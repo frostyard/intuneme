@@ -50,7 +50,7 @@ for (const [id, targetMachine, targetUser, subject, want] of [
 			t.Fatalf("policy: %v: %s", err, out)
 		}
 	}
-	for _, user := range []string{"alice", `EXAMPLE\al"ice`} {
+	for _, user := range []string{"alice", `EXAMPLE\al"ice@USER@@MACHINE@`} {
 		t.Run(user, func(t *testing.T) {
 			rule, err := polkitRule(machine, user, 1000)
 			if err != nil {

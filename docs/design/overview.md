@@ -549,12 +549,13 @@ for `org.freedesktop.machine1.shell`. It matches `subject.user`, the exact
 configured machine, and the same configured non-root account as the shell
 target. In [polkit's JavaScript backend](https://github.com/polkit-org/polkit/blob/126/src/polkitbackend/polkitbackendduktapeauthority.c),
 `subject.user` is the account name from `getpwuid`, or a decimal UID string if
-that lookup fails. The rule generator rejects numeric names and escapes the
-name as a JavaScript string literal. `subject.uid` arrived in polkit 127 and
-would not match on older hosts. When a config explicitly sets `host_uid` but
-omits `host_user`, the loader does not use `$USER` as a substitute and policy
-installation fails until the account name is set. This does not change the
-helpers' numeric UID handling.
+that lookup fails. The rule generator rejects numeric names and substitutes
+complete JSON string literals for the account and machine in one pass, so
+placeholder text inside a name stays literal. `subject.uid` arrived in polkit
+127 and would not match on older hosts. When a config explicitly sets `host_uid`
+but omits `host_user`, the loader does not use `$USER` as a substitute and
+policy installation fails until the account name is set. This does not change
+the helpers' numeric UID handling.
 
 The rule grants no host shells or machine or image management actions. `stop`
 and the MCP bind use the scoped root-owned `machine-exec` helper. The `polkit/`

@@ -619,16 +619,17 @@ func polkitRule(machine, user string, uid int) (string, error) {
 	// Polkit exposes the account name as subject.user; subject.uid needs 127+.
 	machineJSON, _ := json.Marshal(machine)
 	userJSON, _ := json.Marshal(user)
-	return fmt.Sprintf(`// Only the configured caller and non-root container identity are passwordless.
+	const ruleTemplate = `// Only the configured caller and non-root container identity are passwordless.
 polkit.addRule(function(action, subject) {
     if (action.id === "org.freedesktop.machine1.shell" &&
-        subject.user === %s &&
-        action.lookup("machine") === %s &&
-        action.lookup("user") === %s) {
+        subject.user === @USER@ &&
+        action.lookup("machine") === @MACHINE@ &&
+        action.lookup("user") === @USER@) {
         return polkit.Result.YES;
     }
 });
-`, userJSON, machineJSON, userJSON), nil
+`
+	return strings.NewReplacer("@USER@", string(userJSON), "@MACHINE@", string(machineJSON)).Replace(ruleTemplate), nil
 }
 
 // InstallPolkitRule installs the polkit rule on the host using sudo.
