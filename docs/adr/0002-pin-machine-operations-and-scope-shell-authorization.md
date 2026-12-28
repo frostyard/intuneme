@@ -13,7 +13,9 @@ recreate or an unauthenticated management grant.
 
 ## Decision
 
-Authorize shell by caller UID, configured machine and configured non-root user.
+Authorize shell for the configured host account by name, only in the configured
+machine and only as that same non-root user. Polkit before 127 exposes the
+caller name but not the numeric UID.
 Use a separate argv[0] of the trusted Go binary for fixed stop/bind operations.
 Open bind sources with openat2 without symlinks, validate the descriptor owner,
 and clone it with `open_tree`. Set read-only/nosuid/nodev with `mount_setattr`.

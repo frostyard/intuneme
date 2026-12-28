@@ -51,9 +51,9 @@ Common issues and solutions. Click an item to expand it.
     sudo cat /etc/polkit-1/rules.d/50-intuneme.rules
     ```
 
-    A broad rule contains `subject.isInGroup`. The rule that intuneme writes now contains `subject.uid ==` and no group.
+    The old script's rule tests `subject.isInGroup`. The current intuneme rule tests `subject.user` and matches one account and one container, with no group grant. Some previous intuneme versions wrote a scoped rule that tested `subject.uid`, which older polkit versions could not match.
 
-    If the file holds a broad rule and you have a working install, run `intuneme start` with intuneme 0.20.4 or later. It writes the rule file again, also when the container is already running. `start` first runs `sudo -v`, so `sudo` can ask for your password. Then check the file again: if `start` fails, the file may not have been replaced.
+    If the file holds the old script's rule and you have a working install, run `intuneme start` with the current intuneme release. It can refresh the rule even if the container is already running, but it won't get that far in dry run, if the rootfs is missing, or if `sudo -v` fails. Check the file again after running `start`.
 
     If you have no working install, or the file still holds a broad rule, delete it:
 
