@@ -1,0 +1,67 @@
+# Advisory changelog-fragment check. The job is not a required
+# status, uses read-only contents, and
+# runs no user data in a shell. It also runs on merge groups so a queue entry
+# validates its combined fragment tree without assuming a pull-request label.
+name: Changelog advisory
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+concurrency:
+  # Keep label-only runs in their own group: an unrelated label must not cancel
+  # a meaningful opened/synchronize/reopened check for the same pull request.
+  group: changelog-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.action || 'merge-group' }}
+  cancel-in-progress: true
+
+jobs:
+  changelog:
+    name: Changelog advisory
+    # Filter labels at the job level. Adding ready-for-human must settle as a
+    # skipped job with no runner, not start an advisory check. Merge groups
+    # have no pull-request label list.
+    if: >-
+      github.event_name == 'merge_group' ||
+      github.event.action == 'opened' ||
+      github.event.action == 'synchronize' ||
+      github.event.action == 'reopened' ||
+      ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+       github.event.label.name == 'no-changelog')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install: true
+          install_args: node
+          cache: true
+      - name: Run strict changelog fixtures (advisory, non-blocking)
+        run: scripts/test-changelog-ci.sh scripts/test-changelog.mjs "$RUNNER_TEMP/changelog-fixtures.log"
+      - name: Check changelog fragments
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$BASE" ] || [ -z "$HEAD" ]; then
+            echo "::error::changelog advisory check has no base or head commit"
+            exit 1
+          fi
+          node scripts/changelog.mjs check \
+            --manifest .github/changelog.json \
+            --base "$BASE" \
+            --head "$HEAD" \
+            --event "$EVENT" \
+            --labels-json "$LABELS" \
+            --advisory

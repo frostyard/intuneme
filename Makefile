@@ -1,4 +1,4 @@
-.PHONY: bump-guard bump build clean install test run help completions manpages gendocs docs fmt format-check lint lint-version-check tidy-check vet race vulncheck verify-template corrections-base verify check ci
+.PHONY: bump-guard bump build clean install test run help completions manpages gendocs docs fmt format-check lint lint-version-check tidy-check vet race vulncheck verify-template corrections-base verify check ci changelog-advisory changelog-check test-changelog
 
 BINARY_NAME=intuneme
 VERSION?=$(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -185,3 +185,18 @@ bump: ## generate a new version with svu
 
 
 .DEFAULT_GOAL := help
+
+# Advisory changelog-fragment findings; never fails the gate.
+changelog-advisory:
+	@if [ -n "$(BASE)" ] && [ -f .github/changelog.json ]; then \
+		node scripts/changelog.mjs check --manifest .github/changelog.json --base "$(BASE)" --head HEAD --event local --advisory || echo "changelog: advisory check failed (non-gating)"; \
+	else echo "changelog: no BASE or no manifest; advisory check skipped"; fi
+
+# Strict local fragment check against BASE
+changelog-check:
+	@if [ -z "$(BASE)" ]; then echo "changelog-check requires BASE=<ref>"; exit 2; fi
+	node scripts/changelog.mjs check --manifest .github/changelog.json --base "$(BASE)" --head HEAD --event local --strict
+
+# Strict fixture suite of the changelog tool
+test-changelog:
+	node --test scripts/test-changelog.mjs

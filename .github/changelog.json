@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "streams": [
+    {
+      "name": "stable",
+      "directory": "changelog.d",
+      "mode": "stable",
+      "tag_pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "scope": [
+        "*.go",
+        "cmd/**",
+        "internal/**",
+        "ubuntu-intune/**",
+        "LICENSE",
+        "go.mod",
+        "go.sum",
+        ".goreleaser.yaml",
+        "scripts/completions.sh",
+        "scripts/manpages.sh",
+        "scripts/fix-selinux.sh",
+        "scripts/install-desktop-items.sh"
+      ],
+      "ignore": [
+        "**/*_test.go",
+        "**/testdata/**",
+        "**/*.md"
+      ]
+    }
+  ]
+}

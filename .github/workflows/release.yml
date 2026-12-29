@@ -36,6 +36,27 @@ jobs:
         with:
           syft-version: v1.39.0
 
+      - name: Install pinned Node for optional release notes
+        continue-on-error: true
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install: true
+          install_args: node
+          cache: false
+
+      # Optional curated release notes. The helper prints a bare
+      # --release-notes argument only for a stable tag with a previous
+      # reachable stable tag and a populated valid render; the args expression
+      # inserts the separating space only when it is present. Otherwise the
+      # args stay exactly release --clean and the generated notes remain.
+      - name: Select curated release notes
+        id: notes
+        run: |
+          if ! extra=$(scripts/release-notes.sh .github/changelog.json stable "$GITHUB_REF_NAME" "$GITHUB_SHA" "$RUNNER_TEMP"); then
+            extra=
+          fi
+          printf 'extra=%s\n' "$extra" >> "$GITHUB_OUTPUT"
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -43,7 +64,7 @@ jobs:
           distribution: goreleaser-pro
           # 'latest', 'nightly', or a semver
           version: "~> v2"
-          args: release --clean
+          args: release --clean${{ steps.notes.outputs.extra != '' && format(' {0}', steps.notes.outputs.extra) || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Your GoReleaser Pro key, if you are using the 'goreleaser-pro' distribution
