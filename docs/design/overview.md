@@ -136,7 +136,7 @@ At runtime the helper resolves the container leader from the baked machine name 
 This indirection exists because **sudo-rs** (the default `sudo`/`su` on Ubuntu 25.10+) forbids wildcards inside command arguments. Fixed wildcard-free helper paths satisfy sudo-rs without exposing a caller-controlled PID. The helper binary and config are installed root-owned (`0755`/`0644`) and are not user-writable; `start` reinstalls both helpers (`nsenter-exec` and `machine-exec`), their config and the sudoers rule on every run, so upgrades from the old shell-script helper self-heal. The script the helper runs looks like:
 
 ```
-# Read /etc/intuneme-host-display for DISPLAY (fallback :0).
+# Read /etc/intuneme-host-display for DISPLAY (empty if absent).
 # Export WAYLAND_DISPLAY and XDG_SESSION_TYPE only with /run/host-wayland.
 # Set up Xauthority, audio, Nvidia (when present), and D-Bus; wait for the user bus.
 /usr/local/bin/intuneme-session-setup >&2
@@ -165,7 +165,7 @@ When a user installs a site as a Microsoft 365 app in Edge ("Apps > Install this
 | Type | Host Path | Container Path | Lifecycle |
 |------|-----------|----------------|-----------|
 | Home directory | `~/Intune` | `/home/<user>` | Persistent (survives recreate) |
-| X11 sockets | `/tmp/.X11-unix` | `/tmp/.X11-unix` | Always (see the tmpfiles note below) |
+| X11 sockets | `/tmp/.X11-unix` | `/tmp/.X11-unix` | When the host directory exists (see the tmpfiles note below) |
 | Wayland | `$WAYLAND_DISPLAY` (see search order below) | `/run/host-wayland` | Auto-detected on start |
 | PipeWire | `$XDG_RUNTIME_DIR/pipewire-0` | `/run/host-pipewire` | Auto-detected on start |
 | PulseAudio | `$XDG_RUNTIME_DIR/pulse/native` | `/run/host-pulse` | Auto-detected on start |
@@ -234,12 +234,14 @@ The Edge wrapper then keeps `DISPLAY` and does not force Wayland.
 Both forms are accepted because the Wayland protocol permits either, and
 libwayland takes an absolute path in `WAYLAND_DISPLAY` as-is.
 
-`os.Stat` resolves the path, so a symlinked socket name works.
+`DetectHostSockets()` only adds the Wayland bind for a Unix socket. `os.Stat`
+resolves the path, so a symlinked socket name works. A Wayland-only boot does
+not need X11 `DISPLAY` or `/tmp/.X11-unix`.
 
 ### The X11 Socket Directory Is the Host's
 
-`/tmp/.X11-unix` is bind-mounted, not copied, so anything the container does
-to that directory happens to the host. The base image's x11-common package
+When the host has `/tmp/.X11-unix`, it is bind-mounted, not copied, so anything
+the container does to that directory happens to the host. The base image's x11-common package
 ships `/usr/lib/tmpfiles.d/x11.conf`, whose first directive is:
 
 ```
@@ -257,7 +259,7 @@ is a host-wide break, not an intuneme one.
 The same file also carries `D!` directives for `/tmp/.ICE-unix`,
 `/tmp/.XIM-unix` and `/tmp/.font-unix`, and an `r!` rule that unlinks
 `/tmp/.X[0-9]*-lock`. Those paths are container-private and must keep working.
-`/tmp/.X11-unix` is the only bind under `/tmp`, and nspawn gives the container
+When mounted, `/tmp/.X11-unix` is the only bind under `/tmp`, and nspawn gives the container
 its own tmpfs on `/tmp`, so the rest of the file reaches nothing on the host.
 Container `/proc/<leader>/mounts` shows both: a private tmpfs on `/tmp`, and
 the host's tmpfs on `/tmp/.X11-unix` alone.
@@ -341,7 +343,7 @@ Shared session initialization lives in **`/usr/local/bin/intuneme-session-setup`
 The script (safe to source or execute; idempotent) does:
 
 1. Sets `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` if unset, so it works from any caller
-2. Reads `DISPLAY` from `/etc/intuneme-host-display` (rewritten by `start` before each boot), defaults to `:0` if absent. The non-login prologue reads the same marker separately because this script runs as a child and its exports cannot reach the app's shell.
+2. Reads `DISPLAY` from `/etc/intuneme-host-display` (rewritten by `start` before each boot), leaves `DISPLAY` empty if the marker or the boot's X11 display is absent. `start` never picks another X11 display just because its socket exists; a boot with neither X11 nor Wayland warns but continues. The non-login prologue reads the same marker separately because this script runs as a child and its exports cannot reach the app's shell.
 3. Extends `PATH`; sets `XAUTHORITY=/run/host-xauthority` if bind-mounted
 4. Detects Wayland (`WAYLAND_DISPLAY`, and with it `XDG_SESSION_TYPE=wayland`: WebRTC in Edge captures screens through the ScreenCast portal only under that session type, otherwise it falls back to X11 capture and can share only tabs), PipeWire (`PIPEWIRE_REMOTE`), PulseAudio (`PULSE_SERVER`), Nvidia (`__NV_PRIME_RENDER_OFFLOAD` / `__GLX_VENDOR_LIBRARY_NAME`) from `/run/host-*`
 5. Propagates the env with **both** `systemctl --user import-environment` **and `dbus-update-activation-environment --systemd`**. The latter is essential: the identity broker is a **GTK app that the session D-Bus daemon activates on demand**, and it inherits `DISPLAY`/`XAUTHORITY` only from the D-Bus activation environment. Without it the broker dies on startup with `cannot open display` and Edge cannot authenticate. When that call succeeds and `$XDG_RUNTIME_DIR/bus` exists, the script touches `$XDG_RUNTIME_DIR/intuneme-session-env` (in `--check-in` mode, deferred until the login keyring is verified unlocked). The file is the gate for `intune-agent.timer` (see step 8).

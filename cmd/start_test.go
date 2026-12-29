@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -177,12 +178,21 @@ type coldBootRunner struct {
 	booted          bool
 	failLinger      bool
 	failOutput      string
+	displayMarker   []byte
 	complianceSetup func(args []string) ([]byte, error)
 }
 
 func (r *coldBootRunner) Run(name string, args ...string) ([]byte, error) {
 	command := name + " " + strings.Join(args, " ")
 	r.commands = append(r.commands, command)
+	if name == "sudo" && len(args) >= 4 && args[0] == "install" &&
+		strings.HasSuffix(args[len(args)-1], "/etc/intuneme-host-display") {
+		var err error
+		r.displayMarker, err = os.ReadFile(args[len(args)-2])
+		if err != nil {
+			return nil, err
+		}
+	}
 	if strings.Contains(command, "systemd-nspawn") {
 		r.booted = true
 		return nil, nil
@@ -268,6 +278,52 @@ func TestStartColdBootWithoutProxyEnablesLingerFirst(t *testing.T) {
 		if strings.Contains(c, "@intuneme") {
 			t.Errorf("no proxy is enabled, but a login session was created: %s", c)
 		}
+	}
+}
+
+func TestStartWithoutDisplay(t *testing.T) {
+	for _, name := range []string{"headless", "not-a-socket", "wayland"} {
+		t.Run(name, func(t *testing.T) {
+			root := startRoot(t, "")
+			rec := useInitTestReporter(t)
+			mockLaunchInstall(t)
+			t.Setenv("DISPLAY", "")
+			socket := filepath.Join(root, "wl")
+			t.Setenv("WAYLAND_DISPLAY", socket)
+			switch name {
+			case "wayland":
+				listener, err := net.Listen("unix", socket)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = listener.Close() })
+			case "not-a-socket":
+				if err := os.WriteFile(socket, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			r := &coldBootRunner{}
+			if err := runStart(r, root); err != nil || !r.booted {
+				t.Fatalf("cold boot: booted=%t, err=%v", r.booted, err)
+			}
+			if got := string(r.displayMarker); got != "DISPLAY=\n" {
+				t.Errorf("boot marker = %q, want empty DISPLAY to replace any previous value", got)
+			}
+			warnings := strings.Join(rec.warnings, "\n")
+			if name == "wayland" {
+				if warnings != "" {
+					t.Errorf("Wayland-only boot warned: %s", warnings)
+				}
+			} else if !strings.Contains(warnings, "DISPLAY is not set and no Wayland socket was found") ||
+				!strings.Contains(warnings, "run 'intuneme stop' and then 'intuneme start' from a terminal in your graphical desktop session") {
+				t.Errorf("missing actionable display warning: %q", warnings)
+			}
+			bound := strings.Contains(strings.Join(r.commands, "\n"), "--bind="+socket+":/run/host-wayland")
+			if bound != (name == "wayland") {
+				t.Errorf("Wayland bind = %t for %s", bound, name)
+			}
+		})
 	}
 }
 

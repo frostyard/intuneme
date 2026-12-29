@@ -40,14 +40,13 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = "--check-in" ]; then
     fi
 fi
 
-# Display environment — host DISPLAY written by `intuneme start` into a marker.
+# Use the boot's display, or publish an empty value if none was recorded.
+DISPLAY=
 if [ -f /etc/intuneme-host-display ]; then
     # shellcheck source=/dev/null
     . /etc/intuneme-host-display
-    export DISPLAY
-else
-    export DISPLAY=:0
 fi
+export DISPLAY
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export PATH="/opt/microsoft/intune/bin:/opt/microsoft/microsoft-azurevpnclient:$PATH"
@@ -73,9 +72,9 @@ if [ -S /run/host-pulse ]; then
     export PULSE_SERVER=unix:/run/host-pulse
 fi
 
-# In unattended setup, don't open the gate on the DISPLAY fallback alone.
+# In unattended setup, don't open the gate without a usable display.
 # Check the desktop endpoints from inside the container, as the user that needs
-# them. App launch and login keep their existing display behavior.
+# them. App launch and login do not use this check.
 if "$_check_in"; then
     if [ -S /run/host-wayland ]; then
         if [ ! -w /run/host-wayland ]; then

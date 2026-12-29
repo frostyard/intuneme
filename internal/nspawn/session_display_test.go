@@ -15,10 +15,6 @@ import (
 // fixture paths. A fake boot supplies the display marker; the activation
 // command and Edge binary record what would reach the broker and browser.
 func TestExecUsesCurrentBootDisplay(t *testing.T) {
-	t.Setenv("DISPLAY", "")
-	if err := os.Unsetenv("DISPLAY"); err != nil {
-		t.Fatal(err)
-	}
 	// Unix socket paths must fit in sockaddr_un, even under long test names.
 	dir, err := os.MkdirTemp("", "intuneme-display-")
 	if err != nil {
@@ -49,6 +45,7 @@ func TestExecUsesCurrentBootDisplay(t *testing.T) {
 	}
 
 	socket(t, "bus")
+	socket(t, "X0")
 	socket(t, "X1")
 	socket(t, "X2")
 	// Skip keyring init and stub every integration command the setup now calls.
@@ -114,7 +111,7 @@ printf '%s\n' "${DISPLAY-<unset>}" "$@" > "$RESULT/edge"
 		defer cancel()
 		// Keep the fixture shell alive until the background app finishes.
 		cmd := exec.CommandContext(ctx, "bash", "-c", paths.Replace(strings.TrimPrefix(r.commands[0], prefix))+"\nwait")
-		cmd.Env = []string{"FIXTURE=" + dir, "RESULT=" + result, "HOME=" + dir}
+		cmd.Env = []string{"FIXTURE=" + dir, "RESULT=" + result, "HOME=" + dir, "DISPLAY=:123"}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("launch: %v\n%s", err, out)
 		} else if len(out) != 0 {
@@ -147,9 +144,19 @@ printf '%s\n' "${DISPLAY-<unset>}" "$@" > "$RESULT/edge"
 		t.Cleanup(func() { _ = os.Remove(filepath.Join(dir, "wayland")) })
 		launch(t, ":2.0", false)
 	})
-	t.Run("Wayland socket", func(t *testing.T) {
-		boot(t, ":2.0")
+	t.Run("restart without DISPLAY", func(t *testing.T) {
+		boot(t, "")
+		launch(t, "", false)
+	})
+	t.Run("Wayland without X", func(t *testing.T) {
+		boot(t, "")
 		socket(t, "wayland")
-		launch(t, ":2.0", true)
+		launch(t, "", true)
+	})
+	t.Run("missing boot marker", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(dir, "boot-display")); err != nil {
+			t.Fatal(err)
+		}
+		launch(t, "", false)
 	})
 }
