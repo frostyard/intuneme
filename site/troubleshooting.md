@@ -61,8 +61,11 @@ Common issues and solutions. Click an item to expand it.
     sudo rm /etc/polkit-1/rules.d/50-intuneme.rules
     ```
 
+??? question "Start warned about a missing display"
+    You can start the container from SSH or a text console without a display, but Edge and Intune Portal need a graphical session. Open a terminal in your graphical desktop and run `intuneme stop` followed by `intuneme start` to attach your desktop. Opening Edge from the desktop alone does not change the display attached at boot. Do not set `DISPLAY=:0` as a workaround: it may belong to another session.
+
 ??? question "intune-portal crashes with \"No authorization protocol specified\""
-    The Xauthority file is not being forwarded into the container. Check that your host has an Xauthority file in `$XAUTHORITY` or `/run/user/$UID/`.
+    If you started without a display, restart the container from your graphical desktop as described above. On X11, this error can also mean the container did not get the correct Xauthority file. Check that your host has an Xauthority file in `$XAUTHORITY` or `/run/user/$UID/`.
 
     Common file name patterns to look for:
 

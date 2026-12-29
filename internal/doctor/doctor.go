@@ -324,9 +324,8 @@ func (e *evaluator) checkImageTool() {
 	e.add(id, Fail, "no image tool found; `intuneme init` cannot pull the image", fix)
 }
 
-// checkDisplay requires a real local session and never takes
-// nspawn.HostDisplay's `:0` fallback: the variable must name a socket, and a
-// remote display is not local even when a local X socket exists.
+// checkDisplay verifies a local session independently of the boot path.
+// A remote display is not local even when a local X socket exists.
 func (e *evaluator) checkDisplay() {
 	const id = "host.display"
 	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")

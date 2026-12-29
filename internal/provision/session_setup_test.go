@@ -362,7 +362,7 @@ func TestSessionSetupCheckIn(t *testing.T) {
 		{name: "Wayland", desktop: "wayland", wantGate: true},
 		{name: "X11", desktop: "X7", wantGate: true},
 		{name: "no desktop", wantErr: "no usable Wayland or local X11 display"},
-		{name: "fallback display only", desktop: "X0", wantErr: "no usable Wayland or local X11 display"},
+		{name: "X0 without a boot marker", desktop: "X0", wantErr: "no usable Wayland or local X11 display"},
 		{name: "no X authority", desktop: "X8", wantErr: "no usable Wayland or local X11 display"},
 		{name: "D-Bus update fails", desktop: "wayland", activation: "exit 1", wantErr: "could not set the D-Bus activation environment"},
 		{name: "timer skipped", desktop: "wayland", timer: "exit 0", wantGate: true, wantErr: "timer did not become active"},

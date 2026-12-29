@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,6 +113,16 @@ func runStart(r runner.ContextRunner, root string) error {
 	intuneHome := home + "/Intune"
 	containerHome := fmt.Sprintf("/home/%s", cfg.HostUser)
 	sockets := nspawn.DetectHostSockets(cfg.HostUID)
+	display := nspawn.HostDisplay()
+	if display == "" && !slices.ContainsFunc(sockets, func(m nspawn.BindMount) bool {
+		return m.Container == nspawn.ContainerWaylandSocket
+	}) {
+		missing := "No usable X11 DISPLAY or Wayland socket was found"
+		if os.Getenv("DISPLAY") == "" {
+			missing = "DISPLAY is not set and no Wayland socket was found"
+		}
+		rep.Warning("%s. The container can start without a display, but graphical apps need one; run 'intuneme stop' and then 'intuneme start' from a terminal in your graphical desktop session.", missing)
+	}
 
 	// The proxies need the container's session bus from the host. When
 	// one is enabled, bind-mount a host directory to /run/user/<uid>
@@ -187,7 +198,6 @@ func runStart(r runner.ContextRunner, root string) error {
 		sockets = append(sockets, nspawn.ProductNameMount(file))
 	}
 
-	display := nspawn.HostDisplay()
 	if err := nspawn.WriteDisplayMarker(r, cfg.RootfsPath, display); err != nil {
 		return fmt.Errorf("write display marker: %w", err)
 	}

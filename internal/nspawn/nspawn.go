@@ -140,42 +140,42 @@ func findXAuthority(uid int) string {
 // and the broker service.
 const displayMarkerPath = "etc/intuneme-host-display"
 
-// HostDisplay returns the host's DISPLAY value, falling back to ":0".
-// It validates that the corresponding X11 socket exists.
+const hostX11SocketDir = "/tmp/.X11-unix"
+
+// HostDisplay returns the explicit X11 DISPLAY or "" if it is absent or
+// unusable. It never selects another display.
 func HostDisplay() string {
-	return hostDisplay(os.Getenv("DISPLAY"), "/tmp/.X11-unix")
+	return hostDisplay(os.Getenv("DISPLAY"), hostX11SocketDir)
 }
 
-// hostDisplay resolves display against socketDir and falls back to ":0" when
-// display is empty, or when a local display (":N" or ":N.S") has no XN socket
-// there. A display with a host part ("host:N") is returned as is. It exists so
-// tests can use a t.TempDir: a socket on the test host's own display (such as
-// X99 when the test runner itself runs on :99) cannot mask the fallback.
 func hostDisplay(display, socketDir string) string {
-	if display == "" {
-		return ":0"
+	if !validDisplay.MatchString(display) {
+		return ""
 	}
 
-	// Validate the X11 socket exists (display ":N" -> <socketDir>/XN)
+	// Require the named socket for local displays (":N" or ":N.S").
+	// A display with a host name uses no local socket.
 	if num, ok := strings.CutPrefix(display, ":"); ok {
-		// Strip screen number if present (e.g., ":1.0" -> "1")
-		if idx := strings.IndexByte(num, '.'); idx >= 0 {
-			num = num[:idx]
-		}
-		socket := filepath.Join(socketDir, "X"+num)
-		if _, err := os.Stat(socket); err != nil {
-			return ":0"
+		num, _, _ = strings.Cut(num, ".")
+		if !isSocket(filepath.Join(socketDir, "X"+num)) {
+			return ""
 		}
 	}
 
 	return display
 }
 
+func isSocket(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode()&os.ModeSocket != 0
+}
+
 // WriteDisplayMarker writes the host DISPLAY value into the container rootfs
-// so that container scripts and services can read it.
+// so that container scripts and services can read it. An empty value clears
+// the previous boot's display without guessing a replacement.
 // Uses sudo install because the rootfs /etc/ is owned by root.
 func WriteDisplayMarker(r runner.Runner, rootfs, display string) error {
-	if !validDisplay.MatchString(display) {
+	if display != "" && !validDisplay.MatchString(display) {
 		return fmt.Errorf("invalid display value: %q", display)
 	}
 
@@ -211,6 +211,20 @@ func HostWaylandSocket(runtimeDir string) string {
 	return filepath.Join(runtimeDir, display)
 }
 
+// ContainerWaylandSocket is the destination of the host compositor socket.
+const ContainerWaylandSocket = "/run/host-wayland"
+
+func displayMounts(x11Dir, wayland string) []BindMount {
+	var mounts []BindMount
+	if info, err := os.Stat(x11Dir); err == nil && info.IsDir() {
+		mounts = append(mounts, BindMount{Host: x11Dir, Container: hostX11SocketDir})
+	}
+	if isSocket(wayland) {
+		mounts = append(mounts, BindMount{Host: wayland, Container: ContainerWaylandSocket})
+	}
+	return mounts
+}
+
 // DetectHostSockets checks which optional host sockets/files exist and returns
 // bind mount pairs for them.
 func DetectHostSockets(uid int) []BindMount {
@@ -219,12 +233,11 @@ func DetectHostSockets(uid int) []BindMount {
 		hostPath      string
 		containerPath string
 	}{
-		{HostWaylandSocket(runtimeDir), "/run/host-wayland"},
 		{runtimeDir + "/pipewire-0", "/run/host-pipewire"},
 		{runtimeDir + "/pulse/native", "/run/host-pulse"},
 	}
 
-	var mounts []BindMount
+	mounts := displayMounts(hostX11SocketDir, HostWaylandSocket(runtimeDir))
 	for _, c := range checks {
 		if _, err := os.Stat(c.hostPath); err == nil {
 			mounts = append(mounts, BindMount{Host: c.hostPath, Container: c.containerPath})
@@ -289,7 +302,6 @@ func buildBootArgs(rootfs, machine, intuneHome, containerHome string, sockets, d
 		"-D", rootfs,
 		fmt.Sprintf("--machine=%s", machine),
 		fmt.Sprintf("--bind=%s:%s", intuneHome, containerHome),
-		"--bind=/tmp/.X11-unix",
 		"--setenv=PATH=" + StandardPATH,
 	}
 	// Bind EFI into the container so that Secure Boot status can be interrogated.
@@ -555,7 +567,7 @@ func buildSessionEnvScript(uid int) string {
 	return sessionBusEnvScript(uid) + `
 # Use the display recorded by start, not the environment of the caller.
 # The session setup child reads the same marker for the D-Bus broker.
-DISPLAY=:0
+DISPLAY=
 if [ -f /` + displayMarkerPath + ` ]; then
     . /` + displayMarkerPath + `
 fi

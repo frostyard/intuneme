@@ -62,7 +62,8 @@ func (m *mockRunner) LookPath(name string) (string, error) {
 
 func TestBuildBootArgs(t *testing.T) {
 	sockets := []BindMount{
-		{Host: "/run/user/1000/wayland-0", Container: "/run/host-wayland"},
+		{Host: hostX11SocketDir, Container: hostX11SocketDir},
+		{Host: "/run/user/1000/wayland-0", Container: ContainerWaylandSocket},
 	}
 	args := BuildBootArgs("/tmp/rootfs", "intuneme", "/home/testuser/Intune", "/home/testuser", sockets, nil)
 
@@ -73,7 +74,7 @@ func TestBuildBootArgs(t *testing.T) {
 	if !strings.Contains(joined, "--bind=/home/testuser/Intune:/home/testuser") {
 		t.Errorf("missing home bind in: %s", joined)
 	}
-	if !strings.Contains(joined, "--bind=/tmp/.X11-unix") {
+	if !strings.Contains(joined, "--bind=/tmp/.X11-unix:/tmp/.X11-unix") {
 		t.Errorf("missing X11 bind in: %s", joined)
 	}
 	if !strings.Contains(joined, "--setenv=PATH="+StandardPATH) {
@@ -114,6 +115,9 @@ func TestBuildBootArgsNoSockets(t *testing.T) {
 	}
 	if strings.Contains(joined, "host-wayland") {
 		t.Errorf("unexpected wayland bind in: %s", joined)
+	}
+	if strings.Contains(joined, hostX11SocketDir) {
+		t.Errorf("unexpected X11 socket directory bind in: %s", joined)
 	}
 	if strings.Contains(joined, "host-pipewire") {
 		t.Errorf("unexpected pipewire bind in: %s", joined)
@@ -171,10 +175,9 @@ func TestMachineUnit(t *testing.T) {
 }
 
 func TestHostDisplay_UsesEnv(t *testing.T) {
-	// An empty DISPLAY falls back to :0.
 	t.Setenv("DISPLAY", "")
-	if got := HostDisplay(); got != ":0" {
-		t.Errorf("HostDisplay() with empty DISPLAY = %q, want %q", got, ":0")
+	if got := HostDisplay(); got != "" {
+		t.Errorf("HostDisplay() with empty DISPLAY = %q, want empty", got)
 	}
 
 	// A non-local DISPLAY is returned as is: it names another host, so the
@@ -186,38 +189,54 @@ func TestHostDisplay_UsesEnv(t *testing.T) {
 	}
 }
 
-// TestHostDisplay_SocketLookup exercises the socket check and fallback through
-// the package-private seam with a test-owned directory. The earlier assertion
-// called the exported HostDisplay with DISPLAY=:99 and expected the :0
-// fallback, which failed on a host with a live X99 socket: the lookup found the
-// real socket and returned :99. A test-owned directory keeps each case
-// independent of the test host's own X11 sockets.
 func TestHostDisplay_SocketLookup(t *testing.T) {
-	tests := []struct {
-		name    string
-		display string
-		socket  string // file to create in the fixture directory; "" for none
-		want    string
-	}{
-		{"empty display falls back", "", "", ":0"},
-		{"missing socket falls back", ":99", "", ":0"},
-		{"present socket is kept", ":99", "X99", ":99"},
-		{"screen suffix uses the bare display socket", ":99.0", "X99", ":99.0"},
-		{"screen suffix with missing socket falls back", ":99.0", "", ":0"},
-		{"non-local display is not socket-checked", "example:99", "", "example:99"},
+	dir := t.TempDir()
+	for _, name := range []string{"X0", "X1"} {
+		l, err := net.Listen("unix", filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if tt.socket != "" {
-				if err := os.WriteFile(filepath.Join(dir, tt.socket), nil, 0o600); err != nil {
-					t.Fatalf("create fixture socket: %v", err)
-				}
-			}
-			if got := hostDisplay(tt.display, dir); got != tt.want {
-				t.Errorf("hostDisplay(%q, fixture) = %q, want %q", tt.display, got, tt.want)
-			}
-		})
+	if err := os.WriteFile(filepath.Join(dir, "X2"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ display, want string }{
+		{"", ""}, // Never guess :0 even when it exists.
+		{":0", ":0"},
+		{":1", ":1"},
+		{":1.0", ":1.0"},
+		{":2", ""}, // A regular file isn't a socket.
+		{":99.0", ""},
+		{"example:99", "example:99"},
+		{":1\nDISPLAY=:0", ""},
+	} {
+		if got := hostDisplay(tt.display, dir); got != tt.want {
+			t.Errorf("hostDisplay(%q, fixture) = %q, want %q", tt.display, got, tt.want)
+		}
+	}
+}
+
+func TestDisplayMountsWithoutX11(t *testing.T) {
+	dir := t.TempDir()
+	wayland := filepath.Join(dir, "wayland")
+	l, err := net.Listen("unix", wayland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+
+	x11Dir := filepath.Join(dir, "x11")
+	if got := displayMounts(x11Dir, wayland); len(got) != 1 ||
+		got[0] != (BindMount{Host: wayland, Container: ContainerWaylandSocket}) {
+		t.Errorf("Wayland-only binds = %+v", got)
+	}
+	if err := os.Mkdir(x11Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := displayMounts(x11Dir, filepath.Join(dir, "missing")); len(got) != 1 ||
+		got[0] != (BindMount{Host: x11Dir, Container: hostX11SocketDir}) {
+		t.Errorf("X11-only binds = %+v", got)
 	}
 }
 
@@ -256,7 +275,6 @@ func TestWriteDisplayMarker_InvalidDisplay(t *testing.T) {
 		"$(whoami)",
 		":1\nMALICIOUS=true",
 		"`id`",
-		"",
 	}
 	for _, display := range tests {
 		if err := WriteDisplayMarker(r, t.TempDir(), display); err == nil {
