@@ -1,2 +1,2 @@
 ### Fixed
-- `intuneme destroy` keeps downloads, browser profiles and other files unrelated to enrollment. It tells you what it could not remove. If `~/Intune/` is a shortcut to another folder, `intuneme destroy --all` removes only the shortcut and tells you where the files remain.
+- `intuneme destroy` now skips enrollment cleanup in linked folders and tells you what it skipped or could not remove. If `~/Intune/` is a link to another folder, `intuneme destroy --all` removes only the link and tells you where the files remain.
