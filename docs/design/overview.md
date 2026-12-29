@@ -46,6 +46,12 @@ mkdocs.yml            MkDocs config (materialx theme, published to GitHub Pages)
 
 **Rule of thumb:** If something is static and doesn't depend on the host, it belongs in `ubuntu-intune/`. If it depends on the host user/UID/hostname, it stays in `internal/provision/`.
 
+## Release notes
+
+Stable tags use written notes from [`changelog.d/`](../../changelog.d/README.md)
+when the render has valid, non-empty notes; otherwise GoReleaser uses its
+generated list. The fragment check is advisory, never a required check.
+
 ## Key Patterns
 
 ### Image signature check

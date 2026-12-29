@@ -13,6 +13,31 @@
       "why": "governance: CI, the risk-paths caller and token permissions"
     },
     {
+      "glob": ".github/workflows/release.yml",
+      "level": "L1",
+      "why": "publication: the tag workflow that publishes release assets and notes"
+    },
+    {
+      "glob": ".github/changelog.json",
+      "level": "L1",
+      "why": "publication: selects the stable stream rendered into the release notes"
+    },
+    {
+      "glob": "scripts/changelog.mjs",
+      "level": "L1",
+      "why": "publication: validates and renders written notes for a stable release"
+    },
+    {
+      "glob": "scripts/release-notes.sh",
+      "level": "L1",
+      "why": "publication: selects the notes passed to GoReleaser"
+    },
+    {
+      "glob": "scripts/test-changelog-ci.sh",
+      "level": "L2",
+      "why": "governance: runs tool fixtures and reports any failure in the advisory job"
+    },
+    {
       "glob": "Makefile",
       "level": "L2",
       "why": "governance: the verify gate"
