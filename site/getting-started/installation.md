@@ -6,15 +6,60 @@ Choose the method that fits your workflow.
 
 Pre-built packages are available on the [GitHub releases page](https://github.com/frostyard/intuneme/releases).
 
-=== "Debian/Ubuntu"
+=== "Debian"
 
-    Download the `.deb` package from the latest release and install it:
+    Use Frostyard's APT repository on Debian 13 (`trixie`) or Debian 14
+    (`forky`) on 64-bit Intel or AMD. Once the repository is configured, APT
+    picks up new versions of intuneme with your other package updates.
+
+    If the [Frostyard APT repository](https://frostyard.org/docs/tools/apt-repository/)
+    is already enabled with the `main` component, skip to the install step.
+    Otherwise, fetch the repository signing key:
 
     ```bash
-    # Replace X.Y.Z with the version you want
-    curl -LO https://github.com/frostyard/intuneme/releases/latest/download/frostyard-intuneme_X.Y.Z_amd64.deb
-    sudo dpkg -i frostyard-intuneme_X.Y.Z_amd64.deb
+    sudo apt update
+    sudo apt install ca-certificates curl gpg
+    sudo install -d -m 0755 /etc/apt/keyrings
+    sudo curl -fsSL -o /etc/apt/keyrings/frostyard.gpg https://repository.frostyard.org/debian/frostyard.gpg
+    gpg --show-keys --with-fingerprint /etc/apt/keyrings/frostyard.gpg
     ```
+
+    Check that the fingerprint is `432C 452C D2B7 F4FF 1B5D 2326 4DE6 A201 6E62 2F97`.
+    If it differs, stop. Do not add the repository.
+    If you use a restrictive umask, make the key readable by APT with `sudo chmod 0644 /etc/apt/keyrings/frostyard.gpg`.
+
+    Add the `main` component. On Debian 14, replace `trixie` with `forky`:
+
+    ```bash
+    sudo tee /etc/apt/sources.list.d/frostyard.sources <<'EOF'
+    Types: deb
+    URIs: https://repository.frostyard.org/debian/
+    Suites: trixie
+    Components: main
+    Signed-By: /etc/apt/keyrings/frostyard.gpg
+    EOF
+    ```
+
+    Refresh the package lists and install intuneme:
+
+    ```bash
+    sudo apt update
+    sudo apt install frostyard-intuneme
+    ```
+
+=== "Ubuntu"
+
+    Download the `frostyard-intuneme_<version>_amd64.deb` file from the
+    [latest release](https://github.com/frostyard/intuneme/releases/latest).
+    From your download directory, install the file you downloaded:
+
+    ```bash
+    # Replace X.Y.Z with the version you downloaded
+    sudo apt install ./frostyard-intuneme_X.Y.Z_amd64.deb
+    ```
+
+    This manual install does not update itself. Download and install the latest
+    release when you want to update. Do not add the Debian repository on Ubuntu.
 
 === "Fedora/RHEL"
 
