@@ -26,6 +26,7 @@ Pre-built packages are available on the [GitHub releases page](https://github.co
 
     Check that the fingerprint is `432C 452C D2B7 F4FF 1B5D 2326 4DE6 A201 6E62 2F97`.
     If it differs, stop. Do not add the repository.
+    If you use a restrictive umask, make the key readable by APT with `sudo chmod 0644 /etc/apt/keyrings/frostyard.gpg`.
 
     Add the `main` component. On Debian 14, replace `trixie` with `forky`:
 
@@ -49,7 +50,7 @@ Pre-built packages are available on the [GitHub releases page](https://github.co
 === "Ubuntu"
 
     Download the `frostyard-intuneme_<version>_amd64.deb` file from the
-    [GitHub releases page](https://github.com/frostyard/intuneme/releases).
+    [latest release](https://github.com/frostyard/intuneme/releases/latest).
     From your download directory, install the file you downloaded:
 
     ```bash
@@ -57,7 +58,7 @@ Pre-built packages are available on the [GitHub releases page](https://github.co
     sudo apt install ./frostyard-intuneme_X.Y.Z_amd64.deb
     ```
 
-    This manual install does not update itself. Download and install a newer
+    This manual install does not update itself. Download and install the latest
     release when you want to update. Do not add the Debian repository on Ubuntu.
 
 === "Fedora/RHEL"
