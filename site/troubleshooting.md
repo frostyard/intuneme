@@ -96,6 +96,17 @@ Common issues and solutions. Click an item to expand it.
     systemctl --user restart microsoft-identity-broker
     ```
 
+??? question "Not compliant after a restart"
+    After a host reboot, Intune can report that the password policy isn't met even though your password still meets it. The reboot clears the record that Microsoft's password module writes under `/run/intune`. Entering your container password lets the module recreate that record without changing the password.
+
+    Use intuneme v0.20.4 or later. Older releases may run `sudo` in the container without asking for a password.
+
+    Once the container is running, repeat these steps after each host reboot:
+
+    1. Open a container shell with `intuneme shell`.
+    2. Inside the container, run `sudo true` and enter your container password.
+    3. In Intune Portal, click **Refresh**.
+
 ??? question "Compliance check fails"
     The intune-agent timer may not be running. Inside the container:
 
