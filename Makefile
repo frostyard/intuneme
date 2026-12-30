@@ -159,9 +159,9 @@ deps: ## Download dependencies
 
 bump-guard: ## refuse to tag unless HEAD is main at origin/main (core ADR-0012)
 	@test "$$(git branch --show-current)" = main || { echo "make bump runs only on main (core ADR-0012)."; exit 1; }
-	@# --force: snapshot.yml moves the rolling dev tag on every main push, so a
-	@# plain --tags fetch refuses it ("would clobber existing tag") and fails.
-	@git fetch --quiet --tags --force origin main || { echo "bump-guard: git fetch --tags --force origin main failed (see the git error above)."; exit 1; }
+	@# Snapshots move the rolling dev tag. Force only dev* updates and keep
+	@# local-only tags even when fetch.prune is set. Show Git's tag rejections.
+	@git fetch --no-prune --tags origin main '+refs/tags/dev*:refs/tags/dev*' || { echo "bump-guard: could not fetch main and tags from origin; see the Git error above." >&2; exit 1; }
 	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "HEAD is not origin/main; pull or push first (core ADR-0012)."; exit 1; }
 	@command -v $(SVU) >/dev/null 2>&1 || { echo "bump-guard: $(SVU) not found on PATH; make bump needs svu (https://github.com/caarlos0/svu) to compute the version."; exit 1; }
 
