@@ -613,7 +613,9 @@ intuneme installs these on the host (all reversible via `destroy`):
 
 ## Release and Package Publication
 
-Releases are tagged with `make bump` (svu, `.svu.yml`). The tag push runs `.github/workflows/release.yml`, a single `goreleaser` job:
+Releases are tagged with `make bump` (svu, `.svu.yml`). Before computing the version, `bump-guard` fetches the tags and force-updates only `dev*`, so it can follow the rolling snapshot. If a release tag has moved on origin, the guard shows Git's rejection and stops without changing the local release tag.
+
+The tag push runs `.github/workflows/release.yml`, a single `goreleaser` job:
 
 1. **GoReleaser Pro** builds the static (`CGO_ENABLED=0`) linux/amd64 binary, the archive and its SBOM, and the nfpm packages `frostyard-intuneme` in deb, rpm and apk formats (`Depends: systemd-container`). It signs every artifact with cosign and creates the GitHub release with all of them as assets.
 2. **`actions/attest-build-provenance`** attests the archives, packages, SBOMs and `checksums.txt`. The job grants `id-token: write` and `attestations: write` for this.

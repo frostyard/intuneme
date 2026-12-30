@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-30",
+  "scope": "Makefile bump-guard",
+  "correction": "Supersedes the fetch advice in 2026-11-23-pr-307-bump-guard-dev-tag.json: a global --force lets a moved release tag silently replace the local tag. Force only refs/tags/dev*, leave local-only tags unpruned, and show Git's rejection when a release tag has moved.",
+  "evidence": "frostyard/intuneme#348; TestBumpGuard/release_tag_moved fails against the old guard, which accepts the rewrite. The scoped fetch rejects the rewrite and keeps the original tag. TestBumpGuard/dev_tag_moved verifies that the rolling tag still updates and a local-only dev tag survives fetch.prune.",
+  "promoted_to": "bump_guard_test.go"
+}

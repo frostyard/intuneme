@@ -17,7 +17,7 @@ func bumpTestEnv() []string {
 		}
 	}
 	return append(env,
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "LC_ALL=C",
 		"GIT_AUTHOR_NAME=Bump Test", "GIT_AUTHOR_EMAIL=bump@example.invalid",
 		"GIT_COMMITTER_NAME=Bump Test", "GIT_COMMITTER_EMAIL=bump@example.invalid",
 	)
@@ -51,25 +51,28 @@ func TestBumpGuard(t *testing.T) {
 		// line stops this run; git's error names the missing origin. make
 		// prints only "Error 1" for a failed recipe line, so the guard
 		// also prints its own reason.
-		{name: "fetch fails", want: []string{"missing.git", "bump-guard: git fetch --tags --force origin main failed"}},
+		{name: "fetch fails", want: []string{"missing.git", "bump-guard: could not fetch main and tags from origin"}},
 		{name: "svu missing", want: []string{"bump-guard: ", "no-svu not found on PATH"}},
 		// snapshot.yml moves the rolling dev tag on every main push; a clone
 		// that holds the older dev tag must still pass the guard.
 		{name: "dev tag moved"},
+		{name: "release tag moved", want: []string{"v0.1.0", "would clobber existing tag", "bump-guard: could not fetch main and tags from origin"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			origin := filepath.Join(dir, "origin.git")
 			seed := filepath.Join(dir, "seed")
 			work := filepath.Join(dir, "work")
-			git := func(dir string, args ...string) {
+			git := func(dir string, args ...string) string {
 				t.Helper()
 				cmd := exec.Command("git", args...)
 				cmd.Dir = dir
 				cmd.Env = bumpTestEnv()
-				if output, err := cmd.CombinedOutput(); err != nil {
+				output, err := cmd.CombinedOutput()
+				if err != nil {
 					t.Fatalf("git %v: %v\n%s", args, err, output)
 				}
+				return strings.TrimSpace(string(output))
 			}
 			commit := func(dir, content string) {
 				t.Helper()
@@ -89,8 +92,10 @@ func TestBumpGuard(t *testing.T) {
 			git(seed, "checkout", "-B", "main")
 			commit(seed, "initial")
 			git(seed, "tag", "dev")
-			git(seed, "push", "origin", "main", "dev")
+			git(seed, "tag", "-a", "v0.1.0", "-m", "Version v0.1.0")
+			git(seed, "push", "origin", "main", "dev", "v0.1.0")
 			git(dir, "clone", origin, work)
+			var oldReleaseTag string
 			switch tc.name {
 			case "feature":
 				git(work, "switch", "-c", "feature")
@@ -108,8 +113,17 @@ func TestBumpGuard(t *testing.T) {
 				git(seed, "tag", "-f", "dev")
 				git(seed, "push", "origin", "main")
 				git(seed, "push", "--force", "origin", "dev")
-				// A pull follows main but keeps the local dev tag.
-				git(work, "pull", "--ff-only", "origin", "main")
+				// Follow main while leaving the fetched tag for bump-guard to update.
+				git(work, "pull", "--ff-only", "--no-tags", "origin", "main")
+				git(work, "tag", "dev-local")
+				git(work, "config", "fetch.prune", "true")
+			case "release tag moved":
+				oldReleaseTag = git(work, "rev-parse", "refs/tags/v0.1.0")
+				commit(seed, "remote")
+				git(seed, "tag", "-fa", "v0.1.0", "-m", "Moved version")
+				git(seed, "push", "origin", "main")
+				git(seed, "push", "--force", "origin", "v0.1.0")
+				git(work, "pull", "--ff-only", "--no-tags", "origin", "main")
 			}
 			svu := filepath.Join(dir, "svu")
 			if err := os.WriteFile(svu, []byte("#!/bin/sh\necho v0.0.1\n"), 0o700); err != nil {
@@ -126,6 +140,12 @@ func TestBumpGuard(t *testing.T) {
 				if err != nil {
 					t.Fatalf("bump-guard: %v\n%s", err, output)
 				}
+				if tc.name == "dev tag moved" {
+					if got, want := git(work, "rev-parse", "refs/tags/dev"), git(seed, "rev-parse", "refs/tags/dev"); got != want {
+						t.Fatalf("local dev = %s, want origin dev %s", got, want)
+					}
+					git(work, "show-ref", "--verify", "refs/tags/dev-local")
+				}
 				return
 			}
 			if err == nil {
@@ -134,6 +154,11 @@ func TestBumpGuard(t *testing.T) {
 			for _, want := range tc.want {
 				if !strings.Contains(string(output), want) {
 					t.Fatalf("bump-guard error = %v, output = %s; want failure containing %q", err, output, want)
+				}
+			}
+			if tc.name == "release tag moved" {
+				if got := git(work, "rev-parse", "refs/tags/v0.1.0"); got != oldReleaseTag {
+					t.Fatalf("local release tag changed to %s, want %s", got, oldReleaseTag)
 				}
 			}
 		})
