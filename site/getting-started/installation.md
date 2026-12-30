@@ -21,12 +21,12 @@ Pre-built packages are available on the [GitHub releases page](https://github.co
     sudo apt install ca-certificates curl gpg
     sudo install -d -m 0755 /etc/apt/keyrings
     sudo curl -fsSL -o /etc/apt/keyrings/frostyard.gpg https://repository.frostyard.org/debian/frostyard.gpg
+    sudo chmod 0644 /etc/apt/keyrings/frostyard.gpg
     gpg --show-keys --with-fingerprint /etc/apt/keyrings/frostyard.gpg
     ```
 
     Check that the fingerprint is `432C 452C D2B7 F4FF 1B5D 2326 4DE6 A201 6E62 2F97`.
     If it differs, stop. Do not add the repository.
-    If you use a restrictive umask, make the key readable by APT with `sudo chmod 0644 /etc/apt/keyrings/frostyard.gpg`.
 
     Add the `main` component. On Debian 14, replace `trixie` with `forky`:
 
