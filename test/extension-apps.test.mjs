@@ -9,14 +9,17 @@
 // Run with: node --test test/*.test.mjs (make verify-template).
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
 import * as GioMock from './extension-mocks/Gio.mjs';
+import * as MainMock from './extension-mocks/main.mjs';
 
 register('./extension-mocks/hooks.mjs', import.meta.url);
 
 // Imported after register() so the gi:// specifiers resolve to the mocks.
+const { default: IntuneExtension } = await import('../cmd/extension/extension.js');
 const { IntuneToggle } = await import('../cmd/extension/quickToggle.js');
 const { ContainerManager } = await import('../cmd/extension/containerManager.js');
 
@@ -303,4 +306,105 @@ test('a result that arrives after destroy does not change the submenu', async ()
 
     assert.deepEqual(toggle._appsItem.menu.items, [], 'a destroyed toggle fills no submenu');
     assert.equal(toggle._appsItem.menu.removeAllCalls, 0, 'a destroyed toggle touches no menu');
+});
+
+test('metadata declares GNOME Shell 47 through 51', () => {
+    const metadata = JSON.parse(readFileSync(
+        new URL('../cmd/extension/metadata.json', import.meta.url), 'utf8'));
+    assert.deepEqual(
+        metadata['shell-version'],
+        ['47', '48', '49', '50', '51'],
+        'the extension keeps 47-50 and declares 51',
+    );
+});
+
+test('enable adds 1 tile and disable destroys it; enabling again creates a fresh tile', async () => {
+    GioMock.reset();
+    MainMock.reset();
+    const extension = new IntuneExtension({});
+
+    extension.enable();
+    await flush();
+
+    assert.equal(MainMock.added().length, 1, 'enable adds the indicator once');
+    const first = MainMock.added()[0];
+    assert.equal(first.quickSettingsItems.length, 1, 'the indicator carries the Intune tile');
+    const firstToggle = first.quickSettingsItems[0];
+    assert.equal(firstToggle.title, 'Intune');
+    assert.equal(first.destroyed, false);
+
+    extension.disable();
+    assert.equal(extension._indicator, null, 'disable clears the indicator reference');
+    assert.equal(first.destroyed, true, 'disable destroys the indicator');
+    assert.equal(firstToggle.destroyed, true, 'disable destroys the tile');
+
+    extension.enable();
+    await flush();
+
+    assert.equal(MainMock.added().length, 2, 'enabling after disable adds a new indicator');
+    const second = MainMock.added()[1];
+    assert.notEqual(second, first, 'the new indicator is not the destroyed one');
+    assert.equal(second.destroyed, false);
+    assert.equal(second.quickSettingsItems.length, 1);
+
+    extension.disable();
+    assert.equal(second.destroyed, true);
+});
+
+test('disable is safe before enable and when called twice', async () => {
+    GioMock.reset();
+    MainMock.reset();
+    const extension = new IntuneExtension({});
+
+    assert.doesNotThrow(() => extension.disable(), 'disable before enable does nothing');
+
+    extension.enable();
+    await flush();
+    const indicator = MainMock.added()[0];
+
+    extension.disable();
+    assert.doesNotThrow(() => extension.disable(), 'a second disable is a no-op');
+    assert.equal(indicator.destroyed, true, 'the indicator is destroyed only once');
+});
+
+test('a failed addExternalIndicator destroys the built indicator and disable stays safe', async () => {
+    GioMock.reset();
+    MainMock.reset();
+    MainMock.setAddError(new Error('quick settings unavailable'));
+    const extension = new IntuneExtension({});
+
+    assert.throws(() => extension.enable(), /quick settings unavailable/);
+    assert.equal(extension._indicator, undefined, 'the failed enable leaves no indicator');
+    const attempted = MainMock.attempted();
+    assert.equal(attempted.length, 1, 'the indicator was built before the add failed');
+    assert.equal(attempted[0].destroyed, true, 'the failed enable destroys the indicator');
+    const toggle = attempted[0]._toggle;
+    assert.equal(toggle, null, 'the failed enable drops the toggle reference');
+    assert.equal(GioMock.unsubscribed().length, 2, 'the failed enable unsubscribes its D-Bus signals');
+
+    assert.doesNotThrow(() => extension.disable(), 'disable after a failed enable is safe');
+
+    MainMock.setAddError(null);
+    extension.enable();
+    await flush();
+    assert.equal(MainMock.added().length, 1, 'enabling later works');
+    extension.disable();
+});
+
+test('destroying the manager twice unsubscribes each D-Bus signal once', async () => {
+    const manager = webAppManager();
+
+    manager.destroy();
+    manager.destroy();
+
+    assert.deepEqual(GioMock.unsubscribed(), [1, 2], 'both signals are unsubscribed exactly once');
+});
+
+test('destroying a toggle twice keeps its cleanup idempotent', () => {
+    const manager = fakeManager();
+    const toggle = new IntuneToggle(manager);
+
+    toggle.destroy();
+    assert.doesNotThrow(() => toggle.destroy());
+    assert.equal(toggle.destroyed, true);
 });

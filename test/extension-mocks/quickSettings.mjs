@@ -1,6 +1,6 @@
 // Minimal stand-in for resource:///org/gnome/shell/ui/quickSettings.js: the
 // QuickMenuToggle base class of the Intune toggle, with its popup menu and
-// signal API.
+// signal API, and the SystemIndicator base class of the extension's indicator.
 
 import { PopupMenu } from './popupMenu.mjs';
 
@@ -40,8 +40,21 @@ export class QuickMenuToggle {
     }
 
     destroy() {
+        if (this.destroyed)
+            throw new Error('QuickMenuToggle destroyed twice');
         this.destroyed = true;
     }
 }
 
-export class SystemIndicator {}
+export class SystemIndicator {
+    _init() {
+        this.quickSettingsItems = [];
+        this.destroyed = false;
+    }
+
+    destroy() {
+        if (this.destroyed)
+            throw new Error('SystemIndicator destroyed twice');
+        this.destroyed = true;
+    }
+}

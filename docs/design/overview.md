@@ -511,13 +511,15 @@ The container ships `/usr/local/bin/microsoft-edge` which wraps the real binary:
 
 ### GNOME Shell Extension
 
-The embedded extension (`cmd/extension/`, UUID `intuneme@frostyard.org`, GNOME Shell 47–50) installs to `~/.local/share/gnome-shell/extensions/` and provides:
+The embedded extension (`cmd/extension/`, UUID `intuneme@frostyard.org`, GNOME Shell 47–51) installs to `~/.local/share/gnome-shell/extensions/` and provides:
 - Quick Settings toggle (start/stop container)
 - Status display (container running/stopped, broker proxy state; when the PID file shows no proxy it also reports the owner of the broker bus name, see [Broker Proxy](broker-proxy.md))
 - Menu shortcuts for shell, Edge, Intune Portal
 - An "Apps" submenu of the Edge web apps installed in the container: it is filled from `intuneme open app --list --json` each time the menu opens while the container runs, and 1 click launches 1 app
 - Monitors container state via `org.freedesktop.machine1` D-Bus signals with 5-second polling fallback
 - Finds a terminal emulator (checks `$TERMINAL`, then ghostty/ptyxis/kgx/gnome-terminal/xterm)
+
+`enable()` and `disable()` are safe when called twice or when `enable()` failed partway: `disable()` clears the indicator reference before destroying it, the indicator destroys its toggle and manager once, and the manager clears its timer and D-Bus signal ids before releasing them. GNOME Shell 51 throws if `disable()` is async, so it stays synchronous. The extension uses no API removed in GNOME Shell 49–51 (`Clutter.ClickAction`, `Meta.Rectangle`, `Shell.GLSLEffect`, `pointerWatcher`, `vertical`), and calls `PopupMenu.close()` without an animation argument so it works with both the old and the GNOME 51 parameters-object signature.
 
 ## Configuration
 
