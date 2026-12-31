@@ -85,11 +85,16 @@ export const ContainerManager = GObject.registerClass({
     _init() {
         super._init();
 
+        this._destroyed = false;
         this._containerRunning = false;
         this._brokerRunning = false;
         this._transitioning = false;
         this._error = false;
         this._errorTimeoutId = null;
+        this._pollSourceId = null;
+        this._systemBus = null;
+        this._machineNewId = null;
+        this._machineRemovedId = null;
 
         this._setupDBusWatch();
         this._startPolling();
@@ -142,6 +147,8 @@ export const ContainerManager = GObject.registerClass({
     }
 
     _showErrorBriefly() {
+        if (this._destroyed)
+            return;
         this._setError(true);
         if (this._errorTimeoutId)
             GLib.source_remove(this._errorTimeoutId);
@@ -211,8 +218,10 @@ export const ContainerManager = GObject.registerClass({
     }
 
     async _pollStatus() {
+        if (this._destroyed)
+            return;
         const [ok, stdout] = await execCommand([INTUNEME_BIN, 'status']);
-        if (!ok)
+        if (!ok || this._destroyed)
             return;
 
         const containerMatch = stdout.match(/^Container:\s+(\w+)/m);
@@ -380,19 +389,31 @@ export const ContainerManager = GObject.registerClass({
     }
 
     destroy() {
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
         if (this._errorTimeoutId) {
-            GLib.source_remove(this._errorTimeoutId);
+            const id = this._errorTimeoutId;
             this._errorTimeoutId = null;
+            GLib.source_remove(id);
         }
         if (this._pollSourceId) {
-            GLib.source_remove(this._pollSourceId);
+            const id = this._pollSourceId;
             this._pollSourceId = null;
+            GLib.source_remove(id);
         }
         if (this._systemBus) {
-            if (this._machineNewId)
-                this._systemBus.signal_unsubscribe(this._machineNewId);
-            if (this._machineRemovedId)
-                this._systemBus.signal_unsubscribe(this._machineRemovedId);
+            if (this._machineNewId) {
+                const id = this._machineNewId;
+                this._machineNewId = null;
+                this._systemBus.signal_unsubscribe(id);
+            }
+            if (this._machineRemovedId) {
+                const id = this._machineRemovedId;
+                this._machineRemovedId = null;
+                this._systemBus.signal_unsubscribe(id);
+            }
+            this._systemBus = null;
         }
     }
 });

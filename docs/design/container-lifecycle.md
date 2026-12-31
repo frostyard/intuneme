@@ -234,8 +234,10 @@ Toggle forwarding of the ScreenCast portal to the host. See [Screencast Proxy](s
 Installs the GNOME Shell Quick Settings extension for managing the container from the desktop. Installation does not require sudo. The toggle starts the container in a terminal for the `intuneme start` sudo prompt.
 
 **Steps:**
-1. Copy embedded extension files to `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/`
+1. Copy embedded extension files to `~/.local/share/gnome-shell/extensions/intuneme@frostyard.org/` with `os.WriteFile`, overwriting files from an earlier install in place (it never asks for sudo and leaves unrelated files alone)
 2. Enable extension via `gnome-extensions enable`
+
+It then prints that the user must log out and back in. GNOME Shell loads extension code and metadata at login and caches it for the session, so an updated install takes effect only after a new session; the user updates an existing install by upgrading intuneme, running `intuneme extension install` again, and logging out and back in.
 
 The extension provides a Quick Settings toggle (start/stop), status display, and shortcuts for shell, Edge, and Intune Portal. It monitors container state via systemd-machined D-Bus signals with a 5-second polling fallback.
 

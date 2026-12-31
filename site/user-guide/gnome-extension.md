@@ -7,7 +7,7 @@ The intuneme GNOME Shell extension adds a Quick Settings toggle for starting and
 
 ## Requirements
 
-- GNOME Shell 47 or later
+- GNOME Shell 47 to 51
 - intuneme must be initialized (`intuneme init` completed)
 
 ## Install
@@ -17,6 +17,8 @@ intuneme extension install
 ```
 
 Installation does not require sudo. Log out and back in to activate the extension. After logging back in, the intuneme toggle appears in the Quick Settings panel (the panel that opens from the top-right corner of the screen).
+
+After upgrading intuneme, run `intuneme extension install` again to update the installed extension. It overwrites the extension files in place, so you do not need to uninstall it first; log out and back in afterward so GNOME Shell loads the new copy.
 
 ## Uninstall
 

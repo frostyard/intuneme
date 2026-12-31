@@ -6,8 +6,10 @@ const MOCKS = {
     'gi://GObject': './GObject.mjs',
     'gi://Gio': './Gio.mjs',
     'gi://GLib': './GLib.mjs',
+    'resource:///org/gnome/shell/ui/main.js': './main.mjs',
     'resource:///org/gnome/shell/ui/quickSettings.js': './quickSettings.mjs',
     'resource:///org/gnome/shell/ui/popupMenu.js': './popupMenu.mjs',
+    'resource:///org/gnome/shell/extensions/extension.js': './extension.mjs',
 };
 
 export async function resolve(specifier, context, nextResolve) {

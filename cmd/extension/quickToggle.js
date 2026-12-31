@@ -180,14 +180,18 @@ class IntuneToggle extends QuickSettings.QuickMenuToggle {
     destroy() {
         // _destroyed is what drops a list that is still in flight; the menu
         // signal is disconnected, so no newer refresh can start.
+        if (this._destroyed)
+            return;
         this._destroyed = true;
         if (this._openStateId) {
-            this.menu.disconnect(this._openStateId);
+            const id = this._openStateId;
             this._openStateId = null;
+            this.menu.disconnect(id);
         }
-        for (const id of this._managerSignals)
-            this._manager.disconnect(id);
+        const managerSignals = this._managerSignals;
         this._managerSignals = [];
+        for (const id of managerSignals)
+            this._manager.disconnect(id);
         super.destroy();
     }
 });

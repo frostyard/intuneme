@@ -8,6 +8,8 @@ const STATUS_OUTPUT = 'Container: stopped\nBroker proxy: stopped\n';
 
 let responder = defaultResponder;
 const recorded = [];
+const unsubscribedSignalIds = [];
+let nextSignalId = 1;
 
 function defaultResponder(argv) {
     if (argv[1] === 'status')
@@ -25,9 +27,16 @@ export function calls() {
     return recorded;
 }
 
+/** The D-Bus signal ids that were unsubscribed since the last reset(). */
+export function unsubscribed() {
+    return unsubscribedSignalIds;
+}
+
 /** Forget the recorded commands and go back to the default answers. */
 export function reset() {
     recorded.length = 0;
+    unsubscribedSignalIds.length = 0;
+    nextSignalId = 1;
     responder = defaultResponder;
 }
 
@@ -63,8 +72,10 @@ class Subprocess {
 
 const DBus = {
     system: {
-        signal_subscribe: () => 1,
-        signal_unsubscribe: () => {},
+        signal_subscribe: () => nextSignalId++,
+        signal_unsubscribe: (id) => {
+            unsubscribedSignalIds.push(id);
+        },
     },
 };
 
