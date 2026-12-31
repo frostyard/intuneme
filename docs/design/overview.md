@@ -519,7 +519,7 @@ The embedded extension (`cmd/extension/`, UUID `intuneme@frostyard.org`, GNOME S
 - Monitors container state via `org.freedesktop.machine1` D-Bus signals with 5-second polling fallback
 - Finds a terminal emulator (checks `$TERMINAL`, then ghostty/ptyxis/kgx/gnome-terminal/xterm)
 
-`enable()` and `disable()` are safe when called twice or when `enable()` failed partway: `disable()` clears the indicator reference before destroying it, the indicator destroys its toggle and manager once, and the manager clears its timer and D-Bus signal ids before releasing them. GNOME Shell 51 throws if `disable()` is async, so it stays synchronous. The extension uses no API removed in GNOME Shell 49–51 (`Clutter.ClickAction`, `Meta.Rectangle`, `Shell.GLSLEffect`, `pointerWatcher`, `vertical`), and calls `PopupMenu.close()` without an animation argument so it works with both the old and the GNOME 51 parameters-object signature.
+`disable()` is safe when called twice or after `enable()` failed partway: it clears the indicator reference before destroying it; the indicator destroys its toggle and manager once; and the toggle and manager make their cleanup idempotent, with the manager clearing its timer and D-Bus signal ids and releasing each once. `enable()` destroys a newly built indicator if adding it to Quick Settings throws. GNOME Shell 51 throws if `disable()` is async, so it stays synchronous. The extension uses no API removed in GNOME Shell 49–51 (`Clutter.ClickAction`, `Meta.Rectangle`, `Shell.GLSLEffect`, `pointerWatcher`, `vertical`), and calls `PopupMenu.close()` without an animation argument so it works with both the old and the GNOME 51 parameters-object signature.
 
 ## Configuration
 
