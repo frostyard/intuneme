@@ -38,7 +38,7 @@ jobs:
 
       - name: Install pinned Node for optional release notes
         continue-on-error: true
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           install: true
           install_args: node
@@ -89,7 +89,7 @@ jobs:
       # (ADR-0056). Not continue-on-error: if this request fails, nothing was
       # published and the release run must fail.
       - name: Request APT publication
-        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
+        uses: peter-evans/repository-dispatch@3f40440ec41d4ddbb8d5547227de8c83cd0ca85d # v4.0.2
         with:
           token: ${{ secrets.APT_PUBLISH_TOKEN }}
           repository: frostyard/apt-publisher
